@@ -1,17 +1,18 @@
 """Database engine and session helpers.
 
-The hosted database allows twenty connections in total, and a serverless host
-runs several short lived instances of this service. Each instance keeps two
-connections open and may open two more under load, so four instances use
-sixteen of the twenty and there is room to spare. A request waits up to six
-seconds for a free connection; if none comes free the service answers 503 and
-says the charge was not made, which a client can retry.
+The hosted database allows twenty connections in total and the host runs
+several short lived instances of this service. Holding a pool of connections
+per instance uses that allowance up and then refuses everything, so a
+connection is opened for one request and closed the moment the request ends.
+Concurrent requests, not instances, are what count against the limit.
 
 Every statement is capped at eight seconds. A slow query gives up rather than
-holding a connection until the platform kills the worker.
+holding a connection until the platform kills the worker. If the database
+refuses a connection the service answers 503 and says nothing was charged.
 """
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from .config import get_settings
 
@@ -22,10 +23,6 @@ _session_factory = None
 
 STATEMENT_TIMEOUT_MS = 8000
 CONNECT_TIMEOUT_S = 5
-POOL_SIZE = 2
-MAX_OVERFLOW = 2
-POOL_TIMEOUT_S = 6
-POOL_RECYCLE_S = 280
 
 
 def get_engine():
@@ -51,11 +48,7 @@ def get_engine():
             _engine = create_engine(
                 url,
                 future=True,
-                pool_pre_ping=True,
-                pool_size=POOL_SIZE,
-                max_overflow=MAX_OVERFLOW,
-                pool_timeout=POOL_TIMEOUT_S,
-                pool_recycle=POOL_RECYCLE_S,
+                poolclass=NullPool,
                 connect_args={"connect_timeout": CONNECT_TIMEOUT_S},
             )
 
