@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="dark" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -26,6 +26,8 @@
     .fig .n { font-family: var(--mono); font-size: clamp(26px, 7vw, 38px); letter-spacing: -.03em; color: var(--ink); }
     .fig .l { font-family: var(--mono); font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-top: 6px; }
     .fig .s { font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin-top: 6px; }
+    .film { border: 1px solid var(--rule); background: #000; margin-top: 14px; }
+    .film video { display: block; width: 100%; height: auto; }
     @media (min-width: 800px) { .grid3, .figs { grid-template-columns: repeat(3, 1fr); } }
   </style>
 </head>
@@ -70,6 +72,19 @@
       </div>
     </section>
 
+    <section class="section">
+      <div class="section-head">
+        <h2>See it work</h2>
+        <span class="mono-note">two minutes, one take, live site</span>
+      </div>
+      <div class="film">
+        <video controls playsinline preload="metadata" poster="/static/walkthrough-poster.jpg" src="/static/cardwatch-walkthrough.mp4">
+          <a href="/static/cardwatch-walkthrough.mp4">Download the walkthrough</a>
+        </video>
+      </div>
+      <p class="mono-note">A merchant charge with no mandate. A charge above the cap. A cardholder charge approved. The dispute clock. A visitor's own card.</p>
+    </section>
+
     <section class="figs" aria-label="Published figures">
       <div class="fig">
         <div class="n">0.24%</div>
@@ -94,7 +109,7 @@
         <span class="mono-note">audited statements, published cases</span>
       </div>
       <p class="body">Every figure is copied from an audited financial statement or a published report, and every case carries its publisher and date. A field the source does not state stays unstated. Nothing is invented for the demo.</p>
-      <p class="mono-note">Tokens and last four digits only. No card number is stored. The hosted demo store is temporary; point DATABASE_URL at Postgres to keep freezes and mandates.</p>
+      <p class="mono-note">Tokens and last four digits only. No card number is stored. The hosted store is Postgres, so a freeze or a new mandate survives a restart.</p>
       <p class="mono-note"><a href="https://github.com/Ifenuel/cardwatch-ng">Source on GitHub</a></p>
     </section>
   </main>
