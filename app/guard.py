@@ -26,6 +26,7 @@ NO_MANDATE = "NO_MANDATE"
 MANDATE_CANCELLED = "MANDATE_CANCELLED"
 MANDATE_EXPIRED = "MANDATE_EXPIRED"
 AMOUNT_OVER_CAP = "AMOUNT_OVER_CAP"
+AMOUNT_OVER_LIMIT = "AMOUNT_OVER_LIMIT"
 FREQUENCY_EXCEEDED = "FREQUENCY_EXCEEDED"
 MERCHANT_BLOCKED = "MERCHANT_BLOCKED"
 CARD_FROZEN = "CARD_FROZEN"
@@ -39,6 +40,7 @@ REASON_CODES = [
     MANDATE_CANCELLED,
     MANDATE_EXPIRED,
     AMOUNT_OVER_CAP,
+    AMOUNT_OVER_LIMIT,
     FREQUENCY_EXCEEDED,
     MERCHANT_BLOCKED,
     CARD_FROZEN,
@@ -54,6 +56,8 @@ CARD_VELOCITY_LIMIT = 5
 MERCHANT_CARD_WINDOW_SECONDS = 600
 MERCHANT_CARD_LIMIT = 6
 LOW_VALUE_LIMIT = 10_000  # 100 naira, the amount band card testing uses
+# The largest single card transaction this demonstration accepts: 1,000,000 naira.
+MAX_AMOUNT_KOBO = 100_000_000
 
 
 @dataclass
@@ -155,6 +159,10 @@ def authorise(db: Session, charge: Charge, source: str = "api") -> Decision:
             decision_id=record.id,
             note=note,
         )
+
+    if charge.amount > MAX_AMOUNT_KOBO:
+        reasons.append(AMOUNT_OVER_LIMIT)
+        return finish()
 
     card = db.scalar(select(CardToken).where(CardToken.token == charge.pan_token))
     if card is None:
