@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block title %}Desk | CardWatch NG{% endblock %}
+{% block content %}
+<section class="head">
+  <p class="eyebrow">Card disputes, Nigeria</p>
+  <h1>The refund is possible. The first desk does not pay it.</h1>
+  <p class="lede">Access Bank received {{ access.complaints_received | default(0) | int }} complaints in FY2025 and refunded {{ access.refund_pct_of_claimed | pct }} of the amount claimed. The CBN consumer desk refunded {{ cbn.refund_pct_of_claimed | pct }} in the same period. These are the banks' own audited figures.</p>
+</section>
+
+<section class="statline" aria-label="Headline numbers">
+  <div class="stat">
+    <span class="stat-label">Access, FY2025 refunded</span>
+    <span class="stat-value">{{ access.refund_pct_of_claimed | pct }}</span>
+    <span class="stat-note">of {{ access.amount_claimed_ngn | naira }} claimed</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">CBN desk, H2 2025 refunded</span>
+    <span class="stat-value">{{ cbn.refund_pct_of_claimed | pct }}</span>
+    <span class="stat-note">of {{ cbn.amount_claimed_ngn | naira }} claimed</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Documented cases</span>
+    <span class="stat-value">{{ case_total }}</span>
+    <span class="stat-note">{{ breach_total }} past a CBN deadline</span>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <h2>Breaches on the clock</h2>
+    <span class="mono-note">{{ breach_total }} of {{ case_total }}</span>
+  </div>
+  <div class="records">
+    {% for row in breached %}
+    <a class="rec" href="/disputes/{{ row.case.case_id }}">
+      <div class="rec-head">
+        <span class="rec-title">{{ row.case.case_id }} <span class="muted">{{ row.case.bank }}</span></span>
+        <span class="rec-amount mono">{{ row.case.amount_ngn | naira }}</span>
+      </div>
+      <div class="rec-meta">
+        <span>{{ row.case.person or "Not named" }}</span>
+        <span>reported {{ row.case.reported_date | day }}</span>
+        <span>refund due {{ row.clock.refund_due | day }}</span>
+      </div>
+      <div class="rec-foot">
+        <span class="status {{ row.clock.overall }}">{{ row.clock.overall }}</span>
+        <span class="mono-note">{{ row.clock.route_label }}</span>
+      </div>
+      <span class="bar"><span class="bar-fill {{ row.clock.overall }}" style="width: {{ 100 if row.clock.overall == 'overdue' else 62 }}%"></span></span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <h2>What the banks report</h2>
+    <span class="mono-note">audited statements and CBN reports</span>
+  </div>
+  <div class="records">
+    {% for row in stats %}
+    <div class="rec static">
+      <div class="rec-head">
+        <span class="rec-title">{{ row.bank }} <span class="muted">{{ row.period }}</span></span>
+        <span class="rec-amount mono">{{ row.refund_pct_of_claimed | pct }}</span>
+      </div>
+      <div class="rec-meta">
+        <span>{{ "{:,}".format(row.complaints_received) if row.complaints_received else "not stated" }} complaints</span>
+        <span>claimed {{ row.amount_claimed_ngn | naira }}</span>
+        <span>refunded {{ row.amount_refunded_ngn | naira }}</span>
+      </div>
+      <span class="bar"><span class="bar-fill" style="width: {{ (100 * (row.refund_pct_of_claimed | float) / 80) | round(1) }}%"></span></span>
+      <div class="rec-source"><a href="{{ row.source_url }}" rel="noreferrer noopener">Source</a></div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <h2>Documented cases</h2>
+    <span class="mono-note">{{ case_total }} rows, every field sourced</span>
+  </div>
+  <div class="records">
+    {% for case, clock in rows %}
+    <a class="rec" href="/disputes/{{ case.case_id }}">
+      <div class="rec-head">
+        <span class="rec-title">{{ case.case_id }} <span class="muted">{{ case.bank }}</span></span>
+        <span class="rec-amount mono">{{ case.amount_ngn | naira }}</span>
+      </div>
+      <div class="rec-meta">
+        <span>{{ case.counterparty_or_narration or "not stated" }}</span>
+        <span>charged {{ case.charged_date | day }}</span>
+        <span>reported {{ case.reported_date | day }}</span>
+      </div>
+      <div class="rec-foot">
+        <span class="status {{ clock.overall }}">{{ clock.overall }}</span>
+        <span class="mono-note">{{ case.publisher }}</span>
+      </div>
+      <span class="bar"><span class="bar-fill {{ clock.overall }}" style="width: {{ 100 if clock.overall == 'overdue' else 62 if clock.overall == 'late' else 24 }}%"></span></span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="section split">
+  <div>
+    <h2>The guard</h2>
+    <p class="body">A saved-card charge arrives flagged as merchant initiated. The bank should hold a live mandate for that card, merchant, amount and frequency before it approves. Without one, the answer is decline.</p>
+    <p><a class="action" href="/guard">Try a charge in the guard</a></p>
+  </div>
+  <div>
+    <h2>The letter</h2>
+    <p class="body">Each case carries the dates and the rule. The letter is written from that record, so the customer can send it to the CBN Consumer Protection Department without retyping anything.</p>
+    <p><a class="action" href="/disputes/NG-001">Open a case</a></p>
+  </div>
+</section>
+{% endblock %}
