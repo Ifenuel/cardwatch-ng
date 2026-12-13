@@ -24,6 +24,7 @@ class CardToken(Base):
     __tablename__ = "card_token"
 
     id = Column(Integer, primary_key=True)
+    bank_id = Column(Integer, ForeignKey("bank.id"), nullable=True, index=True)
     token = Column(String(64), nullable=False, unique=True, index=True)
     last4 = Column(String(4), nullable=False)
     # A case reference or "sandbox". There is no customer record to invent.
@@ -37,6 +38,7 @@ class Mandate(Base):
     __tablename__ = "mandate"
 
     id = Column(Integer, primary_key=True)
+    bank_id = Column(Integer, ForeignKey("bank.id"), nullable=True, index=True)
     card_token = Column(String(64), nullable=False, index=True)
     merchant_id = Column(String(64), nullable=False, index=True)
     merchant_name = Column(String(120), nullable=False)
@@ -54,6 +56,7 @@ class DecisionLog(Base):
     __tablename__ = "decision_log"
 
     id = Column(Integer, primary_key=True)
+    bank_id = Column(Integer, ForeignKey("bank.id"), nullable=True, index=True)
     mti = Column(String(4), nullable=False)
     stan = Column(String(6), nullable=False)
     pan_token = Column(String(64), nullable=False, index=True)
@@ -100,6 +103,7 @@ class ApiKey(Base):
     __tablename__ = "api_key"
 
     id = Column(Integer, primary_key=True)
+    bank_id = Column(Integer, ForeignKey("bank.id"), nullable=True, index=True)
     key_hash = Column(String(64), nullable=False, unique=True, index=True)
     prefix = Column(String(16), nullable=False, index=True)
     label = Column(String(80), nullable=False)
@@ -162,11 +166,13 @@ class MerchantBlock(Base):
 
 
 class LoginSession(Base):
-    """Anonymous browser session. Issued on first screen visit, no sign up."""
+    """A browser session. Empty until an officer signs in."""
 
     __tablename__ = "sessions"
 
     id = Column(Integer, primary_key=True)
     token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    # Empty until an officer signs in. A visitor of the public demo keeps an empty one.
+    user_id = Column(Integer, ForeignKey("bank_user.id"), nullable=True, index=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=False)
