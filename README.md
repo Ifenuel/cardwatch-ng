@@ -6,10 +6,18 @@ A saved card charge needs a live mandate. A disputed charge has a deadline. Card
 does both: it decides card authorisations with named reason codes, and it measures
 documented disputes against the CBN timelines.
 
-Live: https://cardwatch-ng-ifenuels-projects.vercel.app
+## See it live
 
-The root is a static front page. The app is served on `/desk`, `/guard`, `/cards`,
-`/sandbox` and `/dispute/{case_id}`.
+No install and no sign in. Open one of these on a phone or a laptop:
+
+- Front page: https://cardwatch-ng.vercel.app
+- Dispute desk: https://cardwatch-ng.vercel.app/desk
+- Authorisation guard: https://cardwatch-ng.vercel.app/guard
+- Cards: https://cardwatch-ng.vercel.app/cards
+- Sandbox: https://cardwatch-ng.vercel.app/sandbox
+- One dispute: https://cardwatch-ng.vercel.app/dispute/NG-001
+
+The API is under `/v1` on the same host. Light and dark are both supported.
 
 ## Status
 
@@ -25,7 +33,9 @@ The root is a static front page. The app is served on `/desk`, `/guard`, `/cards
 | Hosted database | SQLite in `/tmp`, rebuilt from `data/cases.csv` and `data/bank-redress.csv` on first request. Data does not survive a cold start. |
 | Postgres and Redis | Supported in `docker-compose.yml` and CI. Not used on the hosted demo. |
 
-## Quick start
+## Run it on your own machine
+
+This is only for a local run. The hosted site is the live link above.
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
@@ -35,7 +45,7 @@ python -m app.seed
 uvicorn app.main:app --reload --port 3000
 ```
 
-Open http://localhost:3000/desk. The API is under `/v1`.
+On your own machine the desk is at http://localhost:3000/desk. The API is under `/v1`.
 
 Environment variables are listed in `.env.example`. A local run needs only
 `SECRET_KEY`; `DATABASE_URL` defaults to SQLite and `REDIS_URL` defaults to an
