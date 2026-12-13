@@ -33,6 +33,7 @@ REASON_TEXT = {
     "NOTICE_NOT_SENT": "The issuer did not send the cardholder notice before the first merchant charge.",
     "SUSPECTED_CARD_TESTING": "Six or more different cards hit this merchant in ten minutes, each at or below 100 naira. That is card testing.",
     "VELOCITY_EXCEEDED": "Too many attempts on this card in ten minutes.",
+    "AMOUNT_OVER_LIMIT": "The amount is above the largest charge this service accepts. That limit is 1,000,000 naira.",
 }
 
 

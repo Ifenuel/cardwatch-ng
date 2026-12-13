@@ -1,1 +1,0 @@
-"""Long lists stay small: every list endpoint and screen has a hard cap."""
