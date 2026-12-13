@@ -5,10 +5,10 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import guard
@@ -17,6 +17,12 @@ from .db import get_db
 from .models import CardToken, Case, ComplaintStat, DecisionLog, Mandate
 from .security import COOKIE_NAME, create_api_key, session_is_valid, start_session
 from .timeutil import as_utc, utcnow
+
+# Page sizes. Each page stays small however much data the lab collects.
+CARDS_PER_PAGE = 24
+MANDATES_PER_CARD = 8
+GUARD_MANDATES = 20
+GUARD_CARDS = 200
 
 BASE_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
@@ -139,13 +145,19 @@ def dispute(case_id: str, request: Request, db: Session = Depends(get_db)):
 
 
 def guard_context(db: Session, result=None, form=None) -> dict:
-    cards = db.scalars(select(CardToken).order_by(CardToken.id)).all()
-    mandates = db.scalars(select(Mandate).order_by(Mandate.id.desc())).all()
+    cards = db.scalars(select(CardToken).order_by(CardToken.id).limit(GUARD_CARDS)).all()
+    mandate_total = db.scalar(select(func.count()).select_from(Mandate)) or 0
+    card_total = db.scalar(select(func.count()).select_from(CardToken)) or 0
+    mandates = db.scalars(
+        select(Mandate).order_by(Mandate.id.desc()).limit(GUARD_MANDATES)
+    ).all()
     decisions = db.scalars(select(DecisionLog).order_by(DecisionLog.id.desc()).limit(8)).all()
     return {
         "page": "guard",
         "cards": cards,
+        "card_total": card_total,
         "mandates": mandates,
+        "mandate_total": mandate_total,
         "decisions": decisions,
         "result": result,
         "form": form or {"pan_token": cards[0].token if cards else "", "merchant_id": "MRCH-STREAM", "amount": "2500", "mit_indicator": "MIT"},
@@ -258,17 +270,49 @@ def create_mandate_form(
 
 
 @router.get("/cards", response_class=HTMLResponse)
-def cards_page(request: Request, db: Session = Depends(get_db)):
+def cards_page(request: Request, page: int = Query(1, ge=1), db: Session = Depends(get_db)):
     cookie = _signed_in(request, db)
-    cards = db.scalars(select(CardToken).order_by(CardToken.id)).all()
-    mandates = db.scalars(select(Mandate).order_by(Mandate.id)).all()
+    total = db.scalar(select(func.count()).select_from(CardToken)) or 0
+    pages = max(1, -(-total // CARDS_PER_PAGE))
+    page = min(page, pages)
+    cards = db.scalars(
+        select(CardToken)
+        .order_by(CardToken.id)
+        .offset((page - 1) * CARDS_PER_PAGE)
+        .limit(CARDS_PER_PAGE)
+    ).all()
+    tokens = [card.token for card in cards]
+    counts: dict[str, int] = {}
     by_token: dict[str, list[Mandate]] = {}
-    for mandate in mandates:
-        by_token.setdefault(mandate.card_token, []).append(mandate)
+    if tokens:
+        counts = dict(
+            db.execute(
+                select(Mandate.card_token, func.count())
+                .where(Mandate.card_token.in_(tokens))
+                .group_by(Mandate.card_token)
+            ).all()
+        )
+        shown = db.scalars(
+            select(Mandate).where(Mandate.card_token.in_(tokens)).order_by(Mandate.id.desc())
+        ).all()
+        for mandate in shown:
+            bucket = by_token.setdefault(mandate.card_token, [])
+            if len(bucket) < MANDATES_PER_CARD:
+                bucket.append(mandate)
     return _render(
         request,
         "cards.html",
-        {"page": "cards", "cards": cards, "by_token": by_token},
+        {
+            "page": "cards",
+            "cards": cards,
+            "by_token": by_token,
+            "counts": counts,
+            "total": total,
+            "page_no": page,
+            "pages": pages,
+            "per_card": MANDATES_PER_CARD,
+            "all_mandates": db.scalar(select(func.count()).select_from(Mandate)) or 0,
+        },
         cookie,
     )
 

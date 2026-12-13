@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import guard
@@ -114,9 +114,18 @@ def authorise(payload: AuthoriseIn, request: Request, db: Session = Depends(get_
 
 
 @router.get("/cards")
-def list_cards(request: Request, db: Session = Depends(get_db), x_api_key: str | None = Header(default=None)):
+def list_cards(
+    request: Request,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    x_api_key: str | None = Header(default=None),
+):
     caller(request, x_api_key, db)
-    cards = db.scalars(select(CardToken).order_by(CardToken.id)).all()
+    total = db.scalar(select(func.count()).select_from(CardToken)) or 0
+    cards = db.scalars(
+        select(CardToken).order_by(CardToken.id).offset(offset).limit(limit)
+    ).all()
     result = []
     for card in cards:
         mandates = db.scalars(select(Mandate).where(Mandate.card_token == card.token)).all()
@@ -140,7 +149,7 @@ def list_cards(request: Request, db: Session = Depends(get_db), x_api_key: str |
                 ],
             }
         )
-    return {"cards": result}
+    return {"cards": result, "total": total, "limit": limit, "offset": offset}
 
 
 @router.post("/cards/{token}/freeze")
@@ -200,10 +209,24 @@ def mandate_payload(mandate: Mandate) -> dict:
 
 
 @router.get("/mandates")
-def list_mandates(request: Request, db: Session = Depends(get_db), x_api_key: str | None = Header(default=None)):
+def list_mandates(
+    request: Request,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    x_api_key: str | None = Header(default=None),
+):
     caller(request, x_api_key, db)
-    mandates = db.scalars(select(Mandate).order_by(Mandate.id.desc())).all()
-    return {"mandates": [mandate_payload(m) for m in mandates]}
+    total = db.scalar(select(func.count()).select_from(Mandate)) or 0
+    mandates = db.scalars(
+        select(Mandate).order_by(Mandate.id.desc()).offset(offset).limit(limit)
+    ).all()
+    return {
+        "mandates": [mandate_payload(m) for m in mandates],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
 
 
 @router.post("/mandates/{mandate_id}/cancel")
@@ -239,13 +262,20 @@ def block_merchant(
 @router.get("/decisions")
 def list_decisions(
     request: Request,
-    limit: int = 50,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     x_api_key: str | None = Header(default=None),
 ):
     caller(request, x_api_key, db)
-    rows = db.scalars(select(DecisionLog).order_by(DecisionLog.id.desc()).limit(min(limit, 200))).all()
+    total = db.scalar(select(func.count()).select_from(DecisionLog)) or 0
+    rows = db.scalars(
+        select(DecisionLog).order_by(DecisionLog.id.desc()).offset(offset).limit(limit)
+    ).all()
     return {
+        "total": total,
+        "limit": limit,
+        "offset": offset,
         "decisions": [
             {
                 "id": row.id,
@@ -264,9 +294,15 @@ def list_decisions(
 
 
 @router.get("/disputes")
-def list_disputes(request: Request, db: Session = Depends(get_db), x_api_key: str | None = Header(default=None)):
+def list_disputes(
+    request: Request,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    x_api_key: str | None = Header(default=None),
+):
     caller(request, x_api_key, db)
-    cases = db.scalars(select(Case).order_by(Case.case_id)).all()
+    cases = db.scalars(select(Case).order_by(Case.case_id).offset(offset).limit(limit)).all()
     payload = []
     for case in cases:
         clock = assess(case)
