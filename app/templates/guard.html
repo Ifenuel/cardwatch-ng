@@ -42,6 +42,7 @@
   <div>
     <h2>Send a charge</h2>
     <form class="form" method="post" action="/guard">
+      <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
       <label for="pan_token">Card token</label>
       <select id="pan_token" name="pan_token">
         {% for card in cards %}
@@ -115,6 +116,7 @@
           <span class="status {{ mandate.status }}">{{ mandate.status }}</span>
           {% if mandate.status == "active" %}
           <form method="post" action="/guard/mandates/{{ mandate.id }}/cancel">
+      <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
             <button class="linkbtn" type="submit">Cancel mandate</button>
           </form>
           {% endif %}
@@ -125,6 +127,7 @@
 
     <h2 class="space-top">Create a mandate</h2>
     <form class="form" method="post" action="/guard/mandates">
+      <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
       <label for="card_token">Card token</label>
       <select id="card_token" name="card_token">
         {% for card in cards %}<option value="{{ card.token }}">{{ card.token }} (••{{ card.last4 }})</option>{% endfor %}
@@ -157,6 +160,7 @@
   <div class="scenes">
     {% for s in scenes %}
     <form class="scene" method="post" action="/guard">
+      <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
       <input type="hidden" name="pan_token" value="{{ s.token }}">
       <input type="hidden" name="merchant_id" value="{{ s.merchant }}">
       <input type="hidden" name="amount" value="{{ s.amount }}">
@@ -180,7 +184,7 @@
     {% for row in decisions %}
     <div class="rec static">
       <div class="rec-head">
-        <span class="rec-title">{{ row.decision }} <span class="muted">{{ row.pan_token }}</span></span>
+        <span class="rec-title">{{ row.decision }} <span class="muted">{% if row.pan_token.startswith("tok_visit_") %}visitor card{% else %}{{ row.pan_token }}{% endif %}</span></span>
         <span class="rec-amount mono">{{ row.amount | naira_kobo }}</span>
       </div>
       <div class="rec-meta">

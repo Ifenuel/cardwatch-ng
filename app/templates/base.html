@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <script>(function(){try{var t=localStorage.getItem("cw-theme");if(t!=="light"&&t!=="dark"){t=window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";}document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+  <script src="/static/theme.js"></script>
   <title>{% block title %}CardWatch NG{% endblock %}</title>
   <meta name="description" content="A mandate guard and a CBN dispute clock for Nigerian card payments.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -27,7 +27,13 @@
         <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"/></svg>
         <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
       </button>
-    </nav>
+      {% if request.state.officer_email %}
+    <form class="signout" method="post" action="/logout">
+      <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+      <button type="submit">Sign out {{ request.state.officer_email }}</button>
+    </form>
+    {% endif %}
+  </nav>
   </header>
 
   <main class="page">
@@ -36,85 +42,17 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden>
     <span class="toast-text" id="toastText"></span>
-    <button class="toast-close" type="button" aria-label="Dismiss" onclick="this.parentNode.hidden=true;this.parentNode.classList.remove('on')">Close</button>
+    <button class="toast-close" type="button" aria-label="Dismiss" data-dismiss>Close</button>
   </div>
 
   <footer class="footer">
     <span>CardWatch NG</span>
-    <span>Tokens and last four digits only. No card number is stored.</span>
+    <span>No card number is stored. A card you try is kept as a token only.</span>
     <span>State is kept in Postgres, so a freeze or a new mandate survives a restart.</span>
   </footer>
 
-  <script>
-  (function(){
-    var b=document.getElementById("themeBtn");
-    if(!b) return;
-    b.addEventListener("click", function(){
-      var now = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", now);
-      try { localStorage.setItem("cw-theme", now); } catch(e) {}
-    });
-  })();
-  </script>
+  <script src="/static/app.js"></script>
 
-  <script>
-  (function(){
-    var KEY = "cw-notice";
-    var PATTERNS = [
-      [/^\/cards\/[^/]+\/freeze$/, "Freeze sent. The card is frozen now."],
-      [/^\/guard\/mandates\/\d+\/cancel$/, "Mandate cancelled. A cancelled mandate cannot be charged again."],
-      [/^\/guard\/mandates$/, "Mandate created. It is in the list below."]
-    ];
-
-    function show(text) {
-      var box = document.getElementById("toast");
-      var label = document.getElementById("toastText");
-      if (!box || !label) return;
-      label.textContent = text;
-      box.hidden = false;
-      requestAnimationFrame(function(){ box.classList.add("on"); });
-      clearTimeout(show._timer);
-      show._timer = setTimeout(function(){
-        box.classList.remove("on");
-        setTimeout(function(){ box.hidden = true; }, 300);
-      }, 5200);
-    }
-
-    document.addEventListener("submit", function(event){
-      var form = event.target;
-      if (!form || !form.getAttribute) return;
-      var action = form.getAttribute("action") || "";
-      for (var i = 0; i < PATTERNS.length; i++) {
-        if (PATTERNS[i][0].test(action)) {
-          try { sessionStorage.setItem(KEY, PATTERNS[i][1]); } catch (e) {}
-          return;
-        }
-      }
-    });
-
-    document.addEventListener("DOMContentLoaded", function(){
-      var pending = null;
-      try { pending = sessionStorage.getItem(KEY); sessionStorage.removeItem(KEY); } catch (e) {}
-      if (pending) { show(pending); }
-
-      var result = document.querySelector(".result");
-      if (!result) return;
-
-      var decision = result.querySelector(".decision");
-      if (decision) {
-        var codes = [];
-        var nodes = result.querySelectorAll(".reasons .code");
-        for (var i = 0; i < nodes.length; i++) { codes.push(nodes[i].textContent.trim()); }
-        var word = decision.textContent.trim() === "APPROVE" ? "Approved" : "Declined";
-        show(word + (codes.length ? " \u00b7 " + codes.join(" ") : "") + ". The full answer is below.");
-      } else {
-        var failure = result.querySelector(".status");
-        if (failure) { show(failure.textContent.trim()); }
-      }
-
-      result.scrollIntoView({ block: "center", behavior: "smooth" });
-    });
-  })();
-  </script>
+  
 </body>
 </html>
