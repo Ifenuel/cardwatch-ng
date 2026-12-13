@@ -1,11 +1,11 @@
 """Database engine and session helpers.
 
 The hosted database allows twenty connections in total, and a serverless host
-runs many short lived instances of this service. A default pool of five per
-instance would use the whole allowance with four instances and refuse the
-fifth, so each instance keeps one connection open and may open one more under
-load. Requests wait up to four seconds for a free connection and then fail
-with a clear error instead of hanging.
+runs several short lived instances of this service. Each instance keeps two
+connections open and may open two more under load, so four instances use
+sixteen of the twenty and there is room to spare. A request waits up to six
+seconds for a free connection; if none comes free the service answers 503 and
+says the charge was not made, which a client can retry.
 
 Every statement is capped at eight seconds. A slow query gives up rather than
 holding a connection until the platform kills the worker.
@@ -22,9 +22,9 @@ _session_factory = None
 
 STATEMENT_TIMEOUT_MS = 8000
 CONNECT_TIMEOUT_S = 5
-POOL_SIZE = 1
-MAX_OVERFLOW = 1
-POOL_TIMEOUT_S = 4
+POOL_SIZE = 2
+MAX_OVERFLOW = 2
+POOL_TIMEOUT_S = 6
 POOL_RECYCLE_S = 280
 
 
