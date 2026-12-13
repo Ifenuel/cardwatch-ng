@@ -131,42 +131,80 @@ def load_all(db: Session) -> tuple[int, int]:
     return load_complaint_stats(db), load_cases(db)
 
 
-def ensure_sandbox(db: Session) -> None:
-    """One card token and one mandate so the guard can be tried immediately.
+SANDBOX_CARDS = [
+    ("tok_sandbox_4242", "4242", "active"),
+    ("tok_sandbox_3310", "3310", "active"),
+    ("tok_sandbox_1881", "1881", "active"),
+    ("tok_sandbox_9090", "9090", "frozen"),
+    ("tok_sandbox_7312", "7312", "active"),
+    ("tok_sandbox_5501", "5501", "active"),
+    ("tok_sandbox_6600", "6600", "active"),
+    ("tok_sandbox_0470", "0470", "active"),
+]
 
-    This is a sandbox token, not a customer. It is labelled as sandbox
-    everywhere it appears.
+BLOCKED_MERCHANT = ("MRCH-BLOCKED", "Blocked Merchant", "sandbox: this merchant is on the block list")
+
+SANDBOX_MANDATES = [
+    # card, merchant, name, cap in kobo, period, count, days to expiry, status, notice sent
+    ("tok_sandbox_4242", "MRCH-STREAM", "Stream NG", 500_000, "monthly", 3, 365, "active", True),
+    ("tok_sandbox_3310", "MRCH-STREAM", "Stream NG", 200_000, "monthly", 2, 365, "active", True),
+    ("tok_sandbox_7312", "MRCH-STREAM", "Stream NG", 300_000, "monthly", 2, -30, "active", True),
+    ("tok_sandbox_5501", "MRCH-STREAM", "Stream NG", 300_000, "monthly", 2, 365, "cancelled", True),
+    ("tok_sandbox_6600", "MRCH-STREAM", "Stream NG", 300_000, "monthly", 2, 365, "active", False),
+    ("tok_sandbox_0470", "MRCH-BLOCKED", "Blocked Merchant", 200_000, "monthly", 2, 365, "active", True),
+]
+
+
+def ensure_sandbox(db: Session) -> None:
+    """Sandbox cards and mandates so every reason code can be seen at once.
+
+    These are sandbox tokens, not customers. Nothing here is a real card and
+    no person is named. Each card exists to show one answer from the guard.
     """
     from datetime import timedelta
 
-    from .models import CardToken, Mandate
+    from .models import CardToken, Mandate, MerchantBlock
 
-    card = db.scalar(select(CardToken).where(CardToken.token == "tok_sandbox_4242"))
-    if card is None:
-        db.add(
-            CardToken(
-                token="tok_sandbox_4242",
-                last4="4242",
-                customer_id="sandbox",
-                status="active",
+    now = utcnow()
+
+    for token, last4, status in SANDBOX_CARDS:
+        card = db.scalar(select(CardToken).where(CardToken.token == token))
+        if card is None:
+            db.add(
+                CardToken(
+                    token=token,
+                    last4=last4,
+                    customer_id="sandbox",
+                    status=status,
+                    frozen_at=now if status == "frozen" else None,
+                )
             )
+
+    merchant_id, merchant_name, reason = BLOCKED_MERCHANT
+    if db.scalar(select(MerchantBlock).where(MerchantBlock.merchant_id == merchant_id)) is None:
+        db.add(MerchantBlock(merchant_id=merchant_id, reason=reason))
+
+    for token, mid, name, cap, period, count, days, status, notice in SANDBOX_MANDATES:
+        existing = db.scalar(
+            select(Mandate).where(Mandate.card_token == token, Mandate.merchant_id == mid)
         )
-    mandate = db.scalar(select(Mandate).where(Mandate.card_token == "tok_sandbox_4242"))
-    if mandate is None:
-        now = utcnow()
+        if existing is not None:
+            continue
         db.add(
             Mandate(
-                card_token="tok_sandbox_4242",
-                merchant_id="MRCH-STREAM",
-                merchant_name="Stream NG",
-                max_amount=500_000,
-                period="monthly",
-                max_count_per_period=3,
-                expires_at=now + timedelta(days=365),
-                status="active",
-                notice_sent_at=now,
+                card_token=token,
+                merchant_id=mid,
+                merchant_name=name,
+                max_amount=cap,
+                period=period,
+                max_count_per_period=count,
+                expires_at=now + timedelta(days=days),
+                status=status,
+                notice_sent_at=now if notice else None,
+                cancelled_at=now if status == "cancelled" else None,
             )
         )
+
     db.commit()
 
 
