@@ -1,10 +1,40 @@
 {% extends "base.html" %}
 {% block title %}Guard | CardWatch NG{% endblock %}
 {% block content %}
+{% set texts = {
+  "NO_MANDATE": "No live mandate exists for this card at this merchant. The cardholder never agreed to a repeat charge here.",
+  "MANDATE_CANCELLED": "The cardholder cancelled this mandate. A cancelled mandate cannot be used again.",
+  "MANDATE_EXPIRED": "The mandate has an end date and that date has passed.",
+  "AMOUNT_OVER_CAP": "The amount is above the cap the cardholder agreed to for this merchant.",
+  "FREQUENCY_EXCEEDED": "The number of charges the cardholder allowed for this period is already used.",
+  "MERCHANT_BLOCKED": "The merchant is on the block list. No charge from this merchant is approved.",
+  "CARD_FROZEN": "The card is frozen. Only the cardholder can unfreeze it.",
+  "CARD_NOT_FOUND": "No card exists for this token. The token is wrong or the card was never registered.",
+  "NOTICE_NOT_SENT": "The issuer did not send the cardholder notice before the first merchant charge.",
+  "SUSPECTED_CARD_TESTING": "Six or more different cards hit this merchant in ten minutes, each at or below 100 naira. That is card testing.",
+  "VELOCITY_EXCEEDED": "Too many attempts on this card in ten minutes, or the counter store is down and the charge is merchant initiated."
+} %}
+{% set scenes = [
+  {"title": "Card tap, 2,500", "note": "Live mandate, inside the cap", "token": "tok_sandbox_4242", "merchant": "MRCH-STREAM", "amount": "2500", "mit": "CIT", "entry": "contactless", "expect": "APPROVE"},
+  {"title": "Above the cap, 5,025", "note": "Cap is 2,000 on this card", "token": "tok_sandbox_3310", "merchant": "MRCH-STREAM", "amount": "5025", "mit": "MIT", "entry": "token", "expect": "AMOUNT_OVER_CAP"},
+  {"title": "No mandate", "note": "Card never agreed to a repeat charge", "token": "tok_sandbox_1881", "merchant": "MRCH-STREAM", "amount": "2500", "mit": "MIT", "entry": "token", "expect": "NO_MANDATE"},
+  {"title": "Frozen card", "note": "Cardholder froze the card", "token": "tok_sandbox_9090", "merchant": "MRCH-STREAM", "amount": "2500", "mit": "CIT", "entry": "chip", "expect": "CARD_FROZEN"},
+  {"title": "Expired mandate", "note": "End date has passed", "token": "tok_sandbox_7312", "merchant": "MRCH-STREAM", "amount": "2500", "mit": "MIT", "entry": "ecom", "expect": "MANDATE_EXPIRED"},
+  {"title": "Cancelled mandate", "note": "Cardholder cancelled it", "token": "tok_sandbox_5501", "merchant": "MRCH-STREAM", "amount": "2500", "mit": "MIT", "entry": "ecom", "expect": "MANDATE_CANCELLED"},
+  {"title": "Notice never sent", "note": "Issuer skipped the notice", "token": "tok_sandbox_6600", "merchant": "MRCH-STREAM", "amount": "2500", "mit": "MIT", "entry": "ecom", "expect": "NOTICE_NOT_SENT"},
+  {"title": "Blocked merchant", "note": "Merchant is on the block list", "token": "tok_sandbox_0470", "merchant": "MRCH-BLOCKED", "amount": "2500", "mit": "MIT", "entry": "ecom", "expect": "MERCHANT_BLOCKED"}
+] %}
 <section class="head">
   <p class="eyebrow">Authorisation guard</p>
   <h1>A merchant-initiated charge needs a live mandate.</h1>
-  <p class="lede">The guard reads the payment message, looks up the mandate registry and answers with a decision and reason codes. Cardholder initiated charges only need a live token.</p>
+  <p class="lede">The guard reads the payment message, looks up the mandate registry and answers with a decision and a reason code. Every decline says why in one sentence.</p>
+</section>
+
+<section class="note rv">
+  <h2>Entry mode does not decide the answer</h2>
+  <p>Entry mode says how the card was read: contactless, chip, ecom, token, nfc. It is a fact about the message, not a reason to approve or decline.</p>
+  <p>Message type decides. A <b>cardholder initiated</b> charge is the person paying now, with a tap, a chip read or an online checkout. It needs a live card and nothing else. A <b>merchant initiated</b> charge is the merchant charging a saved card later. It needs a mandate the cardholder agreed to, with a cap, a period and a notice.</p>
+  <p>A contactless tap sent as merchant initiated is a contradiction. The guard reads the message it is given, so it asks for a mandate and declines without one.</p>
 </section>
 
 <section class="split">
@@ -49,7 +79,13 @@
       <p class="decision {{ 'approve' if result.decision == 'APPROVE' else 'decline' }}">{{ result.decision }}</p>
       <p class="mono-note">{{ result.amount }} at {{ result.merchant_id }} / {{ result.latency_ms }} ms</p>
       {% if result.reason_codes %}
-      <p class="codes">{% for code in result.reason_codes %}<span class="code">{{ code }}</span>{% endfor %}</p>
+      <ul class="reasons">
+        {% for code in result.reason_codes %}
+        <li><span class="code">{{ code }}</span> {{ texts.get(code, "") }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="mono-note">Approved with no reason code. The card is live and the message is within its limits.</p>
       {% endif %}
       <p class="mono-note">Mandate {{ result.mandate_id if result.mandate_id else "none" }}{% if result.note %} / {{ result.note }}{% endif %}</p>
       {% endif %}
@@ -106,6 +142,28 @@
       <input id="count" name="max_count_per_period" value="2" inputmode="numeric">
       <button class="action" type="submit">Create mandate</button>
     </form>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <h2>Try one of each</h2>
+    <span class="mono-note">one button per answer</span>
+  </div>
+  <div class="scenes">
+    {% for s in scenes %}
+    <form class="scene" method="post" action="/guard">
+      <input type="hidden" name="pan_token" value="{{ s.token }}">
+      <input type="hidden" name="merchant_id" value="{{ s.merchant }}">
+      <input type="hidden" name="amount" value="{{ s.amount }}">
+      <input type="hidden" name="mit_indicator" value="{{ s.mit }}">
+      <input type="hidden" name="entry_mode" value="{{ s.entry }}">
+      <span class="scene-title">{{ s.title }}</span>
+      <span class="scene-note">{{ s.note }}</span>
+      <span class="scene-expect mono-note">expect {{ s.expect }}</span>
+      <button class="linkbtn" type="submit">Send this charge</button>
+    </form>
+    {% endfor %}
   </div>
 </section>
 

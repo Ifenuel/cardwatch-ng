@@ -95,3 +95,97 @@ h1 { letter-spacing: -.025em; }
 @media (prefers-reduced-motion: reduce) {
   body, .nav a, .theme-btn { transition: none; }
 }
+
+/* guard explanation, reasons and the try-one-of-each row */
+.note {
+  border: 1px solid var(--rule);
+  border-left: 2px solid var(--green);
+  background: var(--surface);
+  padding: 18px 20px;
+  margin: 0 0 28px;
+}
+
+.note h2 {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .15em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+.note p {
+  color: var(--body);
+  max-width: 78ch;
+  margin: 0 0 8px;
+  font-size: 14.5px;
+}
+
+.reasons {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+  display: grid;
+  gap: 8px;
+}
+
+.reasons li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 14px;
+  color: var(--body);
+  line-height: 1.45;
+}
+
+.reasons .code {
+  flex: none;
+  margin-top: 1px;
+}
+
+.scenes {
+  display: grid;
+  gap: 1px;
+  background: var(--rule);
+  border: 1px solid var(--rule);
+}
+
+.scene {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 14px;
+  align-items: center;
+  padding: 14px 16px;
+  background: var(--surface);
+  margin: 0;
+}
+
+.scene .scene-title {
+  grid-column: 1;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.scene .scene-note {
+  grid-column: 1;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.scene .scene-expect {
+  grid-column: 1;
+  font-size: 10px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.scene button {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  align-self: center;
+}
+
+@media (min-width: 860px) {
+  .scenes { grid-template-columns: 1fr 1fr; }
+}
