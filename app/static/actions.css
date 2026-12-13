@@ -51,6 +51,29 @@
 
 .toast-close:hover { opacity: 1; }
 
+/* The mint button in the dark theme carries dark text.
+   Light text on mint is about 1.4 to 1, which is unreadable. */
+html[data-theme="dark"] .action,
+html[data-theme="dark"] button.action,
+html[data-theme="dark"] .scene button {
+  background: var(--green);
+  color: #06231a;
+  font-weight: 600;
+}
+
+html[data-theme="dark"] .action:hover,
+html[data-theme="dark"] button.action:hover,
+html[data-theme="dark"] .scene button:hover {
+  background: #8dfcc9;
+  color: #041a13;
+}
+
+html[data-theme="dark"] .action:active,
+html[data-theme="dark"] button.action:active {
+  background: #34d98d;
+  color: #041a13;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .toast { transition: none; }
 }
