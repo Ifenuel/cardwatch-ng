@@ -59,7 +59,7 @@ class DecisionLog(Base):
     pan_token = Column(String(64), nullable=False, index=True)
     merchant_id = Column(String(64), nullable=False, index=True)
     amount = Column(BigInteger, nullable=False)  # kobo
-    currency = Column(String(3), nullable=False)
+    currency = Column(String(3), nullable=False, default="NGN")
     entry_mode = Column(String(32), nullable=False)
     mit_indicator = Column(String(8), nullable=False)
     network_transaction_id = Column(String(64), nullable=True)
@@ -144,3 +144,4 @@ class LoginSession(Base):
     id = Column(Integer, primary_key=True)
     token_hash = Column(String(64), nullable=False, unique=True, index=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
