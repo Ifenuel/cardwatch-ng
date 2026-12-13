@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/theme.css">
+  <link rel="stylesheet" href="/static/actions.css">
 </head>
 <body>
   <header class="masthead">
@@ -33,6 +34,11 @@
     {% block content %}{% endblock %}
   </main>
 
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden>
+    <span class="toast-text" id="toastText"></span>
+    <button class="toast-close" type="button" aria-label="Dismiss" onclick="this.parentNode.hidden=true;this.parentNode.classList.remove('on')">Close</button>
+  </div>
+
   <footer class="footer">
     <span>CardWatch NG</span>
     <span>Tokens and last four digits only. No card number is stored.</span>
@@ -47,6 +53,53 @@
       var now = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
       document.documentElement.setAttribute("data-theme", now);
       try { localStorage.setItem("cw-theme", now); } catch(e) {}
+    });
+  })();
+  </script>
+
+  <script>
+  (function(){
+    var KEY = "cw-notice";
+    var PATTERNS = [
+      [/^\/cards\/[^/]+\/freeze$/, "Freeze sent. The card is frozen now."],
+      [/^\/guard\/mandates\/\d+\/cancel$/, "Mandate cancelled. A cancelled mandate cannot be charged again."],
+      [/^\/guard\/mandates$/, "Mandate created. It is in the list below."]
+    ];
+
+    function show(text) {
+      var box = document.getElementById("toast");
+      var label = document.getElementById("toastText");
+      if (!box || !label) return;
+      label.textContent = text;
+      box.hidden = false;
+      requestAnimationFrame(function(){ box.classList.add("on"); });
+      clearTimeout(show._timer);
+      show._timer = setTimeout(function(){
+        box.classList.remove("on");
+        setTimeout(function(){ box.hidden = true; }, 300);
+      }, 5200);
+    }
+
+    document.addEventListener("submit", function(event){
+      var form = event.target;
+      if (!form || !form.getAttribute) return;
+      var action = form.getAttribute("action") || "";
+      for (var i = 0; i < PATTERNS.length; i++) {
+        if (PATTERNS[i][0].test(action)) {
+          try { sessionStorage.setItem(KEY, PATTERNS[i][1]); } catch (e) {}
+          return;
+        }
+      }
+    });
+
+    document.addEventListener("DOMContentLoaded", function(){
+      var pending = null;
+      try { pending = sessionStorage.getItem(KEY); sessionStorage.removeItem(KEY); } catch (e) {}
+      if (pending) { show(pending); return; }
+      var result = document.querySelector(".result");
+      if (result && !result.closest("section.head")) {
+        result.scrollIntoView({ block: "center", behavior: "smooth" });
+      }
     });
   })();
   </script>
