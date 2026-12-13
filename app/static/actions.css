@@ -79,3 +79,34 @@ html[data-theme="dark"] button.action:active {
 @media (prefers-reduced-motion: reduce) {
   .toast { transition: none; }
 }
+
+/* A thumb on a phone needs a target it can hit, so nothing is smaller than 40px. */
+.linkbtn,
+.scene button,
+.cards-actions button,
+td button,
+li button {
+  min-height: 40px;
+  padding: 10px 14px;
+  font-size: inherit;
+  display: inline-flex;
+  align-items: center;
+}
+
+@media (max-width: 640px) {
+  .linkbtn,
+  .scene button,
+  td button,
+  li button {
+    min-height: 44px;
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+/* The theme switch sits in the header, where a thumb also lands. */
+.nav button,
+.nav .theme {
+  min-height: 40px;
+  min-width: 40px;
+}
