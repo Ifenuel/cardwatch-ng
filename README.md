@@ -29,9 +29,9 @@ The API is under `/v1` on the same host. Light and dark are both supported.
 | Screens | Working. Desk, dispute, guard, cards and sandbox. Server rendered, no front end framework. |
 | API | Working. `/v1/authorise`, `/v1/cards`, `/v1/mandates`, `/v1/decisions`, `/v1/disputes`, `/v1/keys`. |
 | Sandbox keys | Working. A key is issued without sign up or email. |
-| Tests | 55 tests pass locally. CI runs the tests committed under `tests/`. |
-| Hosted database | SQLite in `/tmp`, rebuilt from `data/cases.csv` and `data/bank-redress.csv` on first request. Data does not survive a cold start. |
-| Postgres and Redis | Supported in `docker-compose.yml` and CI. Not used on the hosted demo. |
+| Tests | 63 tests pass locally. CI runs the same suite on Postgres and Redis. |
+| Hosted database | Postgres. The schema comes from the migration and the rows from `data/cases.csv` and `data/bank-redress.csv`. A freeze or a new mandate survives a restart. |
+| Postgres and Redis | Postgres runs the hosted demo and CI. Redis is supported in `docker-compose.yml` and CI; the hosted demo keeps its counters in the process. |
 
 ## Run it on your own machine
 
@@ -101,5 +101,6 @@ token against `/v1/*`. Keys are stored hashed.
 ## Limits
 
 - No card numbers are stored. Tokens and last four digits only.
-- The hosted demo reseeds on a cold start, so its writes are not durable.
+- Counters live in the process on the hosted demo, so a velocity window starts again when the server restarts. The database state itself is durable.
+- Every secret is an environment variable. No connection string and no key is in the repository.
 - Fraud rules are deterministic. There is no model and no score.
