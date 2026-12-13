@@ -25,6 +25,7 @@
       <span class="mono-note">Freeze the token to stop every merchant.</span>
       {% if card.status != "frozen" %}
       <form method="post" action="/cards/{{ card.token }}/freeze">
+      <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
         <button class="linkbtn" type="submit">Freeze card</button>
       </form>
       {% endif %}
@@ -44,6 +45,7 @@
         </div>
         {% if mandate.status == "active" %}
         <form method="post" action="/guard/mandates/{{ mandate.id }}/cancel">
+      <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
           <button class="linkbtn" type="submit">Cancel mandate</button>
         </form>
         {% endif %}
