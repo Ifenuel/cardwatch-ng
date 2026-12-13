@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     Column,
     Date,
@@ -39,7 +40,7 @@ class Mandate(Base):
     card_token = Column(String(64), nullable=False, index=True)
     merchant_id = Column(String(64), nullable=False, index=True)
     merchant_name = Column(String(120), nullable=False)
-    max_amount = Column(Integer, nullable=False)  # kobo
+    max_amount = Column(BigInteger, nullable=False)  # kobo
     period = Column(String(16), nullable=False, default="monthly")
     max_count_per_period = Column(Integer, nullable=False, default=1)
     expires_at = Column(DateTime(timezone=True), nullable=False)
@@ -57,8 +58,8 @@ class DecisionLog(Base):
     stan = Column(String(6), nullable=False)
     pan_token = Column(String(64), nullable=False, index=True)
     merchant_id = Column(String(64), nullable=False, index=True)
-    amount = Column(Integer, nullable=False)  # kobo
-    currency = Column(String(3), nullable=False, default="NGN")
+    amount = Column(BigInteger, nullable=False)  # kobo
+    currency = Column(String(3), nullable=False)
     entry_mode = Column(String(32), nullable=False)
     mit_indicator = Column(String(8), nullable=False)
     network_transaction_id = Column(String(64), nullable=True)
@@ -143,4 +144,3 @@ class LoginSession(Base):
     id = Column(Integer, primary_key=True)
     token_hash = Column(String(64), nullable=False, unique=True, index=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
-    expires_at = Column(DateTime(timezone=True), nullable=False)
