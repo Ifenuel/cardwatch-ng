@@ -1,169 +1,200 @@
-"""CBN dispute clock.
+"""The dispute clock.
 
-The rules come from two public CBN documents:
+Four deadlines are computed for every documented dispute:
 
-1. Circular PSM/DIR/CON/CWO/07/127 of 29 May 2020, effective 8 June 2020.
-   Item 3: refunds on disputed or failed POS/Web transactions shall be
-   treated within 48 hours. Items 1 and 2 cover ATM, 24 hours on-us and
-   48 hours not-on-us.
-2. The CBN complaint guide. A bank must acknowledge a complaint within
-   3 days and issue a tracking number. After two weeks the customer can
-   take the case to the Consumer Protection Department.
+1. Acknowledgement: 24 hours from the report. CBN Consumer Protection
+   Regulations 2019, clause 6.3.2.
+2. First review and second review: the Annexure D working day codes for
+   the dispute category.
+3. Refund: 48 hours from the report for a disputed web or POS card charge.
+   CBN circular on chargeback periods, effective 8 June 2020.
+4. The date the customer may escalate to the CBN Consumer Protection
+   Department: two weeks after the report.
 
-Every deadline is counted from the moment the customer reported the debit,
-except the refund deadline which is also measured from the report. The
-charged_at date is kept for the letter and for the chargeback window.
+Working days skip weekends and Nigeria public holidays for 2025 and 2026.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
-from .models import Alert, Dispute
+from .holidays import is_working_day, holiday_name
+from .models import Case
 from .timeutil import as_utc, utcnow
 
-ACK_HOURS = 72
+ACK_HOURS = 24
+REFUND_HOURS = 48
 ESCALATION_DAYS = 14
-DEFAULT_RESOLUTION_HOURS = 48
-RESOLUTION_HOURS = {
-    "web": 48,
-    "mobile": 48,
-    "pos": 48,
-    "atm": 48,
+
+# Annexure D, first and second review in working days.
+ANNEXURE_D = {
+    "local_on_us": (3, 2, "local card chargeback, on us"),
+    "local_not_on_us": (5, 3, "local card chargeback, not on us"),
+    "international_on_us": (50, 25, "international card chargeback, on us"),
+    "international_not_on_us": (60, 30, "international card chargeback, not on us"),
+    "card_complaint": (3, 2, "card complaint"),
 }
 
-CIRCULAR_REF = "PSM/DIR/CON/CWO/07/127"
-CIRCULAR_DATE = "29 May 2020"
-CIRCULAR_EFFECTIVE = "8 June 2020"
+FOREIGN_HINTS = ("facebook", "google", "tiktok", "g.co", "proxima", "playstlang")
+
+
+def add_working_days(start: date, days: int) -> date:
+    current = start
+    remaining = days
+    while remaining > 0:
+        current += timedelta(days=1)
+        if is_working_day(current):
+            remaining -= 1
+    return current
+
+
+def working_days_between(start: date, end: date) -> int:
+    if end <= start:
+        return 0
+    count = 0
+    current = start
+    while current < end:
+        current += timedelta(days=1)
+        if is_working_day(current):
+            count += 1
+    return count
+
+
+def annexure_route(case: Case) -> tuple[str, int, int, str]:
+    narration = (case.counterparty_or_narration or "").lower()
+    if case.dispute_class == "card_not_present_web":
+        if any(hint in narration for hint in FOREIGN_HINTS):
+            key = "international_not_on_us"
+        else:
+            key = "local_not_on_us"
+        first, second, label = ANNEXURE_D[key]
+        return key, first, second, label
+    first, second, label = ANNEXURE_D["card_complaint"]
+    return "card_complaint", first, second, label
+
+
+def _status(due: date | None, done: date | None, today: date) -> str:
+    if due is None:
+        return "not_stated"
+    if done is not None:
+        return "late" if done > due else "on_time"
+    return "overdue" if today > due else "pending"
 
 
 @dataclass
 class Clock:
-    ack_due: datetime
-    resolution_due: datetime
-    escalation_due: datetime
+    reported: date | None
+    ack_due: date | None
+    first_review_due: date | None
+    second_review_due: date | None
+    refund_due: date | None
+    escalation_opens: date | None
+    reviewed: date | None
+    refunded: date | None
     ack_status: str
-    resolution_status: str
+    review_status: str
+    refund_status: str
     overall: str
+    route: str
+    route_label: str
+    first_days: int
+    second_days: int
     breaches: list[str] = field(default_factory=list)
-    escalation_eligible: bool = False
-    hours_to_resolution: float = 0.0
-    days_since_report: float = 0.0
 
 
-def resolution_hours(channel: str) -> int:
-    return RESOLUTION_HOURS.get(channel, DEFAULT_RESOLUTION_HOURS)
-
-
-def _status(due: datetime, done: datetime | None, now: datetime) -> str:
-    if done is not None:
-        return "late" if done > due else "on_time"
-    return "overdue" if now > due else "on_time"
-
-
-def assess(dispute: Dispute, now: datetime | None = None) -> Clock:
+def assess(case: Case, now: datetime | None = None) -> Clock:
     now = as_utc(now) or utcnow()
-    reported = as_utc(dispute.reported_at)
+    today = now.date()
+    reported = case.reported_date
+    route, first_days, second_days, label = annexure_route(case)
+
     if reported is None:
-        reported = as_utc(dispute.charged_at)
-    acked = as_utc(dispute.acknowledged_at)
-    resolved = as_utc(dispute.resolved_at) or as_utc(dispute.refunded_at)
+        return Clock(
+            reported=None,
+            ack_due=None,
+            first_review_due=None,
+            second_review_due=None,
+            refund_due=None,
+            escalation_opens=None,
+            reviewed=None,
+            refunded=None,
+            ack_status="not_stated",
+            review_status="not_stated",
+            refund_status="not_stated",
+            overall="not_stated",
+            route=route,
+            route_label=label,
+            first_days=first_days,
+            second_days=second_days,
+            breaches=[],
+        )
 
-    ack_due = reported + timedelta(hours=ACK_HOURS)
-    resolution_due = reported + timedelta(hours=resolution_hours(dispute.channel))
-    escalation_due = reported + timedelta(days=ESCALATION_DAYS)
+    ack_due = reported + timedelta(days=1)
+    refund_due = reported + timedelta(days=2) if case.dispute_class == "card_not_present_web" else None
+    first_review_due = add_working_days(reported, first_days)
+    second_review_due = add_working_days(reported, second_days)
+    escalation_opens = reported + timedelta(days=ESCALATION_DAYS)
 
-    ack_status = _status(ack_due, acked, now)
-    resolution_status = _status(resolution_due, resolved, now)
+    refunded = None
+    if reported and case.days_to_refund is not None:
+        refunded = reported + timedelta(days=case.days_to_refund)
+    reviewed = refunded
+
+    ack_status = "not_recorded"  # no source states an acknowledgement date
+    refund_status = _status(refund_due, refunded, today) if refund_due else "not_applicable"
+    review_status = _status(first_review_due, reviewed, today)
 
     breaches: list[str] = []
-    if ack_status == "late":
-        breaches.append("DISPUTE_ACK_LATE")
-    elif ack_status == "overdue":
-        breaches.append("DISPUTE_ACK_OVERDUE")
-    if resolution_status == "late":
-        breaches.append("DISPUTE_REFUND_LATE")
-    elif resolution_status == "overdue":
-        breaches.append("DISPUTE_REFUND_OVERDUE")
+    if refund_status == "late":
+        breaches.append("REFUND_LATE")
+    elif refund_status == "overdue":
+        breaches.append("REFUND_OVERDUE")
+    if review_status == "late":
+        breaches.append("REVIEW_LATE")
+    elif review_status == "overdue":
+        breaches.append("REVIEW_OVERDUE")
 
-    if "DISPUTE_REFUND_OVERDUE" in breaches or "DISPUTE_ACK_OVERDUE" in breaches:
+    if refund_status == "overdue" or review_status == "overdue":
         overall = "overdue"
-    elif "DISPUTE_REFUND_LATE" in breaches or "DISPUTE_ACK_LATE" in breaches:
+    elif refund_status == "late" or review_status == "late":
         overall = "late"
-    else:
+    elif refund_status in {"on_time"} or review_status in {"on_time"}:
         overall = "on_time"
-
-    eligible = now >= escalation_due and resolved is None
-    if eligible:
-        breaches.append("DISPUTE_ESCALATION_ELIGIBLE")
+    elif refund_status == "not_applicable":
+        overall = "on_time" if review_status == "on_time" else "pending"
+    else:
+        overall = "pending"
 
     return Clock(
+        reported=reported,
         ack_due=ack_due,
-        resolution_due=resolution_due,
-        escalation_due=escalation_due,
+        first_review_due=first_review_due,
+        second_review_due=second_review_due,
+        refund_due=refund_due,
+        escalation_opens=escalation_opens,
+        reviewed=reviewed,
+        refunded=refunded,
         ack_status=ack_status,
-        resolution_status=resolution_status,
+        review_status=review_status,
+        refund_status=refund_status,
         overall=overall,
+        route=route,
+        route_label=label,
+        first_days=first_days,
+        second_days=second_days,
         breaches=breaches,
-        escalation_eligible=eligible,
-        hours_to_resolution=(resolution_due - now).total_seconds() / 3600,
-        days_since_report=(now - reported).total_seconds() / 86_400,
     )
 
 
-def days_between(start: datetime | None, end: datetime | None) -> float | None:
-    start, end = as_utc(start), as_utc(end)
-    if start is None or end is None:
-        return None
-    return (end - start).total_seconds() / 86_400
+def breach_count(cases: list[Case], now: datetime | None = None) -> int:
+    total = 0
+    for case in cases:
+        clock = assess(case, now)
+        if clock.overall in {"late", "overdue"}:
+            total += 1
+    return total
 
 
-def check_disputes(db: Session, now: datetime | None = None) -> list[Alert]:
-    """Raise one alert per breach, and do not repeat an alert already open."""
-    now = as_utc(now) or utcnow()
-    raised: list[Alert] = []
-    disputes = db.scalars(select(Dispute)).all()
-    for dispute in disputes:
-        clock = assess(dispute, now)
-        for code in clock.breaches:
-            if code == "DISPUTE_ESCALATION_ELIGIBLE":
-                continue
-            existing = db.scalar(
-                select(Alert).where(
-                    Alert.kind == "dispute",
-                    Alert.dispute_id == dispute.id,
-                    Alert.message.contains(code),
-                )
-            )
-            if existing:
-                continue
-            alert = Alert(
-                kind="dispute",
-                dispute_id=dispute.id,
-                reason_codes=[code],
-                message=f"{code} | {dispute.reference} | {dispute.bank_name} | NGN {dispute.amount_kobo / 100:,.2f}",
-                status="open",
-            )
-            db.add(alert)
-            raised.append(alert)
-    if raised:
-        db.commit()
-    return raised
-
-
-if __name__ == "__main__":
-    import argparse
-
-    from .db import get_session_factory
-
-    parser = argparse.ArgumentParser(description="Check the CBN clock on every dispute")
-    parser.add_argument("--check", action="store_true", help="scan disputes and raise alerts")
-    args = parser.parse_args()
-
-    if args.check:
-        with get_session_factory()() as session:
-            new_alerts = check_disputes(session)
-            print(f"raised {len(new_alerts)} new dispute alerts")
+def holiday_note(day: date) -> str | None:
+    name = holiday_name(day)
+    return f"{name} ({day.isoformat()})" if name else None
