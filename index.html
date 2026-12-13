@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CardWatch NG</title>
+  <meta name="description" content="A mandate guard and a CBN dispute clock for Nigerian card payments.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="masthead">
+    <span class="brand">CARDWATCH <span>NG</span></span>
+    <nav class="nav" aria-label="Main">
+      <a href="/desk">Desk</a>
+      <a href="/guard">Guard</a>
+      <a href="/cards">Cards</a>
+      <a href="/sandbox">Sandbox</a>
+    </nav>
+  </header>
+
+  <main class="page">
+    <section class="head">
+      <p class="eyebrow">Card disputes, Nigeria</p>
+      <h1>A saved card charge needs a live mandate. A disputed charge has 48 hours.</h1>
+      <p class="lede">CardWatch is a mandate guard and a CBN dispute clock for Nigerian card payments. It decides authorisations with named reason codes, and it measures 13 documented disputes against the CBN deadlines.</p>
+    </section>
+
+    <section class="statline" aria-label="Where to start">
+      <div class="stat">
+        <span class="stat-label">The guard</span>
+        <span class="stat-note">Send a merchant charge, see the decision and the reason codes.</span>
+        <p class="space-top"><a class="action" href="/guard">Open the guard</a></p>
+      </div>
+      <div class="stat">
+        <span class="stat-label">The desk</span>
+        <span class="stat-note">The published bank figures, the breaches and the 13 cases.</span>
+        <p class="space-top"><a class="action" href="/desk">Open the desk</a></p>
+      </div>
+      <div class="stat">
+        <span class="stat-label">The sandbox</span>
+        <span class="stat-note">Issue an API key with no sign up and no email.</span>
+        <p class="space-top"><a class="action" href="/sandbox">Get a key</a></p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>Read this first</h2>
+        <span class="mono-note">no sign up</span>
+      </div>
+      <p class="body">The guard declines any merchant-initiated charge that has no live mandate for that card and merchant. When the counter store is unavailable it declines merchant charges and approves cardholder charges. The reason is in the README. The desk shows the banks' own audited refund figures next to the CBN clock, and every dispute row comes from a published source.</p>
+      <p class="mono-note">Tokens and last four digits only. No card number is stored. The live app runs on SQLite rebuilt from the two CSV files.</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>CardWatch NG</span>
+    <span>Sources: CBN circular PSM/DIR/CON/CWO/07/127, CBN complaint guide, audited bank statements.</span>
+  </footer>
+</body>
+</html>
