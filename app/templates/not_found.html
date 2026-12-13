@@ -3,8 +3,13 @@
 {% block content %}
 <section class="head">
   <p class="eyebrow">404</p>
+  {% if case_id %}
   <h1>No dispute with that reference.</h1>
   <p class="lede">{{ case_id }} is not in the published data.</p>
+  {% else %}
+  <h1>This page is not here.</h1>
+  <p class="lede">The address you opened is not part of CardWatch. Check the address, or open the desk.</p>
+  {% endif %}
   <p><a class="action" href="/">Back to the desk</a></p>
 </section>
 {% endblock %}

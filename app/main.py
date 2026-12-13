@@ -6,6 +6,7 @@ import anyio.to_thread
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 
 from . import api, screens, visitor
@@ -37,6 +38,19 @@ app.include_router(api.router)
 app.include_router(screens.router)
 app.include_router(visitor.router)
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
+
+
+@app.exception_handler(StarletteHTTPException)
+def not_found(request: Request, exc: StarletteHTTPException):
+    """An unknown address gets the plain page. The API keeps its JSON body."""
+    if exc.status_code == 404 and not request.url.path.startswith(("/v1", "/static")):
+        return screens.templates.TemplateResponse(
+            request=request,
+            name="not_found.html",
+            context={"page": "desk", "case_id": None},
+            status_code=404,
+        )
+    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
 
 
 @app.exception_handler(PoolTimeoutError)
