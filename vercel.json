@@ -1,5 +1,7 @@
 {
-  "regions": ["ams1"],
+  "regions": [
+    "fra1"
+  ],
   "builds": [
     {
       "src": "index.html",
@@ -9,7 +11,10 @@
       "src": "api/index.py",
       "use": "@vercel/python",
       "config": {
-        "includeFiles": ["app/**", "data/**"]
+        "includeFiles": [
+          "app/**",
+          "data/**"
+        ]
       }
     }
   ],

@@ -15,7 +15,9 @@
       <span class="status {{ card.status }}">{{ card.status }}</span>
     </div>
     <div class="rec-meta">
-      <span>{{ by_token.get(card.token, []) | length }} mandates</span>
+      {% set shown = by_token.get(card.token, []) %}
+      {% set held = counts.get(card.token, 0) %}
+      <span>{% if held > shown|length %}{{ shown|length }} of {{ held }} mandates{% else %}{{ held }} mandates{% endif %}</span>
       <span>{{ card.customer_id or "not stated" }}</span>
       <span>created {{ card.created_at | dt }}</span>
     </div>
@@ -47,11 +49,20 @@
         {% endif %}
       </div>
       {% endfor %}
+      {% if held > shown|length %}
+      <p class="mono-note">Newest {{ shown|length }} of {{ held }} on this card.</p>
+      {% endif %}
     </div>
     {% endif %}
   </div>
   {% endfor %}
 </section>
+
+{% if pages > 1 %}
+<p class="mono-note">{% if page_no > 1 %}<a class="linkbtn" href="/cards?page={{ page_no - 1 }}">Previous</a>{% endif %} &nbsp; Page {{ page_no }} of {{ pages }} &middot; {{ "{:,}".format(total) }} cards &nbsp; {% if page_no < pages %}<a class="linkbtn" href="/cards?page={{ page_no + 1 }}">Next</a>{% endif %}</p>
+{% elif total > cards|length %}
+<p class="mono-note">{{ cards|length }} of {{ "{:,}".format(total) }} cards on this page.</p>
+{% endif %}
 
 <p class="mono-note">The sandbox token is a test card. The freeze buttons change live state for this lab, not for a real issuer.</p>
 {% endblock %}

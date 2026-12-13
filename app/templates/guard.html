@@ -95,6 +95,9 @@
 
   <div>
     <h2>Mandates</h2>
+    {% if mandate_total > mandates|length %}
+    <p class="mono-note">Newest {{ mandates|length }} of {{ "{:,}".format(mandate_total) }} mandates. Older ones are listed by the API at /v1/mandates.</p>
+    {% endif %}
     <div class="records compact">
       {% for mandate in mandates %}
       <div class="rec static">
