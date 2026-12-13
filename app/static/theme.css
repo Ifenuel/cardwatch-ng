@@ -1,0 +1,96 @@
+/* Shared chrome with the front page: the same palette, the same mark, a light and dark switch. */
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #100e0c;
+  --surface: #181510;
+  --ink: #f4efe5;
+  --body: #cfc7b8;
+  --muted: #9b9284;
+  --rule: #2a241c;
+  --green: #4ff0a5;
+  --red: #f2706a;
+  --amber: #e0a83a;
+}
+
+body {
+  transition: background .35s ease, color .35s ease;
+}
+
+.masthead {
+  border-bottom: 1px solid var(--rule);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  letter-spacing: .14em;
+}
+
+.mark {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  background: var(--green);
+  color: var(--bg);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  border-radius: 2px;
+}
+
+[data-theme="dark"] .mark { color: #06120c; }
+
+.brand .nm { font-family: var(--mono); font-size: 12px; letter-spacing: .16em; }
+.brand .ng { font-family: var(--mono); font-size: 9px; letter-spacing: .18em; color: var(--muted); }
+
+.nav { align-items: center; }
+.nav a { transition: color .2s ease, border-color .2s ease; }
+.nav a:hover, .nav a.on { color: var(--ink); border-bottom-color: var(--green); }
+
+.theme-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  margin-left: 4px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  transition: color .2s ease, border-color .2s ease, transform .2s ease;
+}
+
+.theme-btn:hover {
+  color: var(--ink);
+  border-color: var(--muted);
+  transform: translateY(-1px);
+}
+
+.theme-btn svg {
+  width: 13px;
+  height: 13px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.theme-btn .sun { display: none; }
+.theme-btn .moon { display: block; }
+[data-theme="dark"] .theme-btn .sun { display: block; }
+[data-theme="dark"] .theme-btn .moon { display: none; }
+
+h1 { letter-spacing: -.025em; }
+
+:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  body, .nav a, .theme-btn { transition: none; }
+}
