@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Sandbox | CardWatch NG{% endblock %}
+{% block content %}
+<section class="head">
+  <p class="eyebrow">Sandbox</p>
+  <h1>A key with no sign up and no email.</h1>
+  <p class="lede">Issue a key, send charges to <code>/v1/authorise</code>, and watch the decisions land in the guard. Keys are shown once and stored hashed. The limit is 100 calls a minute per key.</p>
+</section>
+
+<section class="split">
+  <div>
+    <h2>Issue a key</h2>
+    <form class="form" method="post" action="/sandbox">
+      <label for="label">Label</label>
+      <input id="label" name="label" value="recording" required>
+      <button class="action" type="submit">Issue key</button>
+    </form>
+
+    {% if issued %}
+    <div class="result" role="status">
+      <p class="eyebrow">Your key, shown once</p>
+      <p class="mono key">{{ issued }}</p>
+      <p class="mono-note">Send it as <code>X-API-Key</code>. It cannot be shown again.</p>
+    </div>
+    {% endif %}
+  </div>
+
+  <div>
+    <h2>Try it</h2>
+    <pre class="code-block">curl -s http://localhost:8000/v1/authorise \
+  -H "X-API-Key: YOUR_KEY" \
+  -H "content-type: application/json" \
+  -d '{"mti":"0100","stan":"000001",
+       "pan_token":"tok_sandbox_4242",
+       "merchant_id":"MRCH-STREAM",
+       "amount":250000,
+       "entry_mode":"ecom",
+       "mit_indicator":"MIT"}'</pre>
+    <p class="mono-note">Decision, reason codes, matched mandate and latency come back in one response.</p>
+    <h2 class="space-top">Cards in the sandbox</h2>
+    {% for card in cards %}
+    <p class="mono-note">{{ card.token }} / ••{{ card.last4 }} / {{ card.status }}</p>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}
