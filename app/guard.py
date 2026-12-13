@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .config import get_settings
 from .models import CardToken, DecisionLog, Mandate, MerchantBlock
 from .timeutil import as_utc, utcnow
 from .velocity import get_store
@@ -53,6 +54,9 @@ REASON_CODES = [
 PERIOD_DAYS = {"daily": 1, "weekly": 7, "monthly": 30, "yearly": 365}
 CARD_WINDOW_SECONDS = 600
 CARD_VELOCITY_LIMIT = 5
+# The sandbox is a place to press buttons many times in a row, so its demo cards
+# do not trip the cardholder limit. A real token never starts with tok_sandbox_.
+SANDBOX_VELOCITY_LIMIT = 1000
 MERCHANT_CARD_WINDOW_SECONDS = 600
 MERCHANT_CARD_LIMIT = 6
 LOW_VALUE_LIMIT = 10_000  # 100 naira, the amount band card testing uses
@@ -125,13 +129,19 @@ def authorise(db: Session, charge: Charge, source: str = "api") -> Decision:
     note: str | None = None
     matched: Mandate | None = None
     decision = "APPROVE"
+    bank_id: int | None = None
 
     def finish() -> Decision:
-        nonlocal decision
+        nonlocal decision, note
         elapsed = round((time.perf_counter() - started) * 1000, 3)
         if reasons:
             decision = "DECLINE"
+            if get_settings().shadow_mode:
+                # a pilot week: record what would have been refused, block nothing
+                decision = "SHADOW"
+                note = "shadow mode: this charge was recorded, not blocked"
         record = DecisionLog(
+            bank_id=bank_id,
             mti=charge.mti[:4] or "0100",
             stan=charge.stan[:6] or "000000",
             pan_token=charge.pan_token[:64],
@@ -152,7 +162,7 @@ def authorise(db: Session, charge: Charge, source: str = "api") -> Decision:
         db.commit()
         db.refresh(record)
         return Decision(
-            decision=decision,
+            decision="APPROVE" if decision == "SHADOW" else decision,
             reason_codes=reasons,
             matched_mandate_id=matched.id if matched else None,
             latency_ms=elapsed,
@@ -165,6 +175,8 @@ def authorise(db: Session, charge: Charge, source: str = "api") -> Decision:
         return finish()
 
     card = db.scalar(select(CardToken).where(CardToken.token == charge.pan_token))
+    if card is not None:
+        bank_id = card.bank_id
     if card is None:
         reasons.append(CARD_NOT_FOUND)
         return finish()
@@ -200,7 +212,8 @@ def authorise(db: Session, charge: Charge, source: str = "api") -> Decision:
             # cardholder is present and five attempts in ten minutes is
             # already unusual. Merchant initiated charges are bounded by the
             # mandate frequency and cap instead.
-            if not mit and token_hits > CARD_VELOCITY_LIMIT:
+            limit = SANDBOX_VELOCITY_LIMIT if str(charge.pan_token).startswith("tok_sandbox_") else CARD_VELOCITY_LIMIT
+            if not mit and token_hits > limit:
                 reasons.append(VELOCITY_EXCEEDED)
             if merchant_cards >= MERCHANT_CARD_LIMIT and charge.amount <= LOW_VALUE_LIMIT:
                 reasons.append(SUSPECTED_CARD_TESTING)
