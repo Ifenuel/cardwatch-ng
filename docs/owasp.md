@@ -1,8 +1,8 @@
-# OWASP check: what is done, what is tested, what is open
+# OWASP check: what I have done, what I can prove, what is still open
 
-This follows the OWASP Application Security Verification Standard at level 1, the level a
-bank's supplier review usually asks for first. Each line says where we stand and how it is
-proven.
+I follow the OWASP Application Security Verification Standard at level 1, the level a bank's
+supplier review usually asks for first. Each line below says where the project stands and the
+test that proves it.
 
 | Area | State | Proof |
 |---|---|---|
@@ -22,16 +22,17 @@ proven.
 | Dependency risk | Pass today. 10 packages, 0 advisories | `tools/osv_check.py` |
 | Static analysis | Pass. 0 high, 0 medium, 2 low | `tools/security_scan.sh` |
 | Anti-automation | Partly. 100 calls a minute per key, and a key is free | `app/api.py` |
-| Audit trail an outsider can verify | Open. Records exist but are not signed | none |
+| Audit trail an outsider can verify | Open. Records exist, but nobody can prove they were not edited | none |
 | Malware upload | Not applicable. The service takes no files | none |
 
-## What is open, in plain words
+## What is still open
 
-1. A free API key means a stranger can create one. Fine for a demo, wrong for a bank. A bank
-   install would issue keys only from inside the network.
-2. Charge records are not signed, so a bank cannot prove to an outside auditor that nobody
-   edited them. A hash chain over the decision log would close this.
-3. No dynamic scanner has run against the site. The usual tool is OWASP ZAP, and it needs a
-   Java runtime, which this build machine does not have. It should run against a staging
-   address before a pilot.
-4. No outside penetration test yet. A bank will run its own, and should.
+1. A free API key means anyone can make one. That suits a public demo and not a bank. A bank
+   install would issue keys only from inside its own network.
+2. Charge records are not signed. A bank cannot yet prove to an outside auditor that nobody
+   edited them. A hash chain over the decision log closes this, and it is my next security
+   piece.
+3. I have not run OWASP ZAP against the site. It needs a Java runtime I do not have here, and
+   it should run against a staging address before a pilot.
+4. No outside person has tested this. A bank will bring its own tester, and that is the right
+   way to end the process.
