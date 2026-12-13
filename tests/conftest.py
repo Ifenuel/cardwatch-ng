@@ -13,6 +13,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.data import ensure_sandbox, load_all
 from app.db import Base, get_db
+from app.csrf import token_for
 from app.main import app
 from app.velocity import reset_store
 
@@ -59,6 +60,18 @@ def loaded(session_factory):
     return session_factory
 
 
+class FormClient(TestClient):
+    """A client that sends the form token, as a real page does."""
+
+    def post(self, url, **kwargs):
+        if kwargs.get("json") is None:
+            data = kwargs.get("data")
+            data = dict(data) if isinstance(data, dict) else {}
+            data.setdefault("csrf_token", token_for(self.cookies.get("cw_session")))
+            kwargs["data"] = data
+        return super().post(url, **kwargs)
+
+
 @pytest.fixture
 def client(session_factory):
     def override():
@@ -70,7 +83,7 @@ def client(session_factory):
 
     app.dependency_overrides[get_db] = override
     reset_store()
-    with TestClient(app) as test_client:
+    with FormClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
     reset_store()

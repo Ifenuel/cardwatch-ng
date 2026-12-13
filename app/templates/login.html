@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Sign in | CardWatch NG{% endblock %}
+{% block content %}
+<section class="head">
+  <p class="eyebrow">Officer sign in</p>
+  <h1>Sign in to this install.</h1>
+  <p class="lede">Use the address the setup command made. Nothing else on this install opens without it.</p>
+
+  {% if error %}
+  <p class="note" role="alert">{{ error }}</p>
+  {% endif %}
+
+  <form class="scene" method="post" action="/login">
+      <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" autocomplete="username" value="{{ email or '' }}" required>
+
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+
+    <button class="action" type="submit">Sign in</button>
+  </form>
+</section>
+{% endblock %}
