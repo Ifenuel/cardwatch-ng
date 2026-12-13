@@ -1,21 +1,32 @@
 """Server rendered screens. Plain HTML, no front end framework."""
 from __future__ import annotations
 
+import time
+
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, Query, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
-from . import guard
+from . import csrf, guard
+from .config import get_settings
 from .clock import assess
 from .db import get_db
-from .models import CardToken, Case, ComplaintStat, DecisionLog, Mandate
-from .security import COOKIE_NAME, create_api_key, session_is_valid, start_session
+from .models import Bank, BankUser, CardToken, Case, ComplaintStat, DecisionLog, Mandate
+from .security import (
+    COOKIE_NAME,
+    check_password,
+    create_api_key,
+    end_session,
+    session_is_valid,
+    session_user,
+    start_session,
+)
 from .timeutil import as_utc, utcnow
 
 # Page sizes. Each page stays small however much data the lab collects.
@@ -26,6 +37,7 @@ GUARD_CARDS = 200
 
 BASE_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+templates.env.globals["csrf"] = csrf.token
 
 
 def naira(value) -> str:
@@ -38,6 +50,19 @@ def naira_kobo(kobo) -> str:
     if kobo is None:
         return "not stated"
     return "\u20a6{:,.2f}".format(float(kobo) / 100)
+
+
+KIND_LABEL = {
+    "card_not_present_web": "card, paid online, no card present",
+    "mobile_transfer": "bank transfer, not a card",
+    "account_takeover": "account takeover",
+    "card_present": "card, used at a terminal",
+}
+
+
+def kind(value) -> str:
+    """Say what sort of debit a case is, so no reader has to guess."""
+    return KIND_LABEL.get(str(value), "not stated")
 
 
 def pct(value) -> str:
@@ -63,10 +88,101 @@ def dt(value) -> str:
 templates.env.filters["naira"] = naira
 templates.env.filters["naira_kobo"] = naira_kobo
 templates.env.filters["pct"] = pct
+templates.env.filters["kind"] = kind
 templates.env.filters["day"] = day
 templates.env.filters["dt"] = dt
 
-router = APIRouter(include_in_schema=False)
+auth_router = APIRouter(include_in_schema=False)
+
+OPEN_PATHS = {"/login", "/healthz", "/robots.txt", "/sitemap.xml"}
+
+
+class SignInRequired(Exception):
+    """A bank install keeps its screens behind a sign-in."""
+
+
+def require_officer(request: Request, db: Session = Depends(get_db)):
+    """On a bank install, only a signed in officer sees a bank screen."""
+    if request.url.path in OPEN_PATHS:
+        return None
+    if get_settings().public_demo:
+        return None
+    user = session_user(db, request.cookies.get(COOKIE_NAME))
+    if user is None:
+        raise SignInRequired()
+    bank = db.get(Bank, user.bank_id)
+    request.state.officer_email = user.email
+    request.state.bank_id = user.bank_id
+    request.state.officer_role = user.role
+    request.state.bank_name = bank.name if bank else ""
+    return user
+
+
+@auth_router.get("/login", response_class=HTMLResponse)
+def login_page(request: Request, db: Session = Depends(get_db)):
+    """The sign-in screen of a bank install."""
+    return _render(request, "login.html", {"page": "login", "error": None, "email": ""}, None)
+
+
+@auth_router.post("/login", response_class=HTMLResponse)
+def login_submit(
+    request: Request,
+    email: str = Form(""),
+    password: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    """Check the password against the officer record, then open a session for that officer."""
+    address = (email or "").strip().lower()
+    user = db.scalar(select(BankUser).where(func.lower(BankUser.email) == address))
+    good = user is not None and not user.disabled and check_password(password or "", user.password_hash)
+    if not good:
+        time.sleep(0.4)
+        return _render(
+            request,
+            "login.html",
+            {"page": "login", "error": "The email or the password is not correct.", "email": address},
+            None,
+            status_code=401,
+        )
+    user.last_login_at = utcnow()
+    db.commit()
+    end_session(db, request.cookies.get(COOKIE_NAME))
+    cookie = start_session(db, user.id)
+    response = RedirectResponse("/desk", status_code=303)
+    response.set_cookie(
+        COOKIE_NAME,
+        cookie,
+        max_age=60 * 60 * get_settings().session_hours,
+        httponly=True,
+        samesite="lax",
+        secure=request.url.scheme == "https",
+        path="/",
+    )
+    return response
+
+
+@auth_router.post("/logout")
+def logout(request: Request, db: Session = Depends(get_db)):
+    """Close the session and send the officer back to the sign-in screen."""
+    end_session(db, request.cookies.get(COOKIE_NAME))
+    response = RedirectResponse("/login", status_code=303)
+    response.delete_cookie(COOKIE_NAME, path="/")
+    return response
+
+
+def _cards_query(request: Request):
+    """The cards of this bank, or every card on the public demo."""
+    statement = select(CardToken).where(~CardToken.token.startswith("tok_visit_"))
+    bank_id = viewer_bank(request)
+    return statement if bank_id is None else statement.where(CardToken.bank_id == bank_id)
+
+
+def viewer_bank(request: Request) -> int | None:
+    """The bank of the signed in officer, or None on the public demo."""
+    return getattr(request.state, "bank_id", None)
+
+
+router = APIRouter(include_in_schema=False, dependencies=[Depends(require_officer)])
 
 
 def _signed_in(request: Request, db: Session) -> str | None:
@@ -85,7 +201,7 @@ def _render(request: Request, name: str, context: dict, cookie: str | None, stat
             max_age=60 * 60 * 12,
             httponly=True,
             samesite="lax",
-            secure=False,
+            secure=request.url.scheme == "https",
             path="/",
         )
     return response
@@ -109,7 +225,11 @@ def desk_context(db: Session) -> dict:
     ).all()
     access = next((row for row in stats if row.bank.startswith("Access") and row.period == "FY2025"), None)
     cbn = next((row for row in stats if "CBN" in row.bank and row.period == "H2 2025"), None)
+    card_cases = [case for case, _ in rows if str(case.dispute_class).startswith("card")]
+    other_cases = len(rows) - len(card_cases)
     return {
+        "card_cases": len(card_cases),
+        "other_cases": other_cases,
         "rows": rows,
         "breached": breached[:8],
         "breach_total": len(breached),
@@ -121,7 +241,27 @@ def desk_context(db: Session) -> dict:
     }
 
 
-@router.get("/", response_class=HTMLResponse)
+HOME = Path(__file__).resolve().parent / "static" / "home.html"
+
+
+@router.get("/", include_in_schema=False)
+def home(request: Request, db: Session = Depends(get_db)):
+    """The front page. Served by the app, so it carries the same headers as every other page."""
+    cookie = _signed_in(request, db)
+    response = FileResponse(HOME, media_type="text/html")
+    if cookie:
+        response.set_cookie(
+            COOKIE_NAME,
+            cookie,
+            max_age=60 * 60 * 12,
+            httponly=True,
+            samesite="lax",
+            secure=request.url.scheme == "https",
+            path="/",
+        )
+    return response
+
+
 @router.get("/desk", response_class=HTMLResponse)
 def desk(request: Request, db: Session = Depends(get_db)):
     cookie = _signed_in(request, db)
@@ -144,14 +284,24 @@ def dispute(case_id: str, request: Request, db: Session = Depends(get_db)):
     )
 
 
-def guard_context(db: Session, result=None, form=None) -> dict:
-    cards = db.scalars(select(CardToken).order_by(CardToken.id).limit(GUARD_CARDS)).all()
-    mandate_total = db.scalar(select(func.count()).select_from(Mandate)) or 0
-    card_total = db.scalar(select(func.count()).select_from(CardToken)) or 0
-    mandates = db.scalars(
-        select(Mandate).order_by(Mandate.id.desc()).limit(GUARD_MANDATES)
-    ).all()
-    decisions = db.scalars(select(DecisionLog).order_by(DecisionLog.id.desc()).limit(8)).all()
+def guard_context(db: Session, result=None, form=None, bank_id: int | None = None) -> dict:
+    def cards_of_bank():
+        statement = select(CardToken).where(~CardToken.token.startswith("tok_visit_"))
+        return statement if bank_id is None else statement.where(CardToken.bank_id == bank_id)
+
+    def mandates_of_bank():
+        statement = select(Mandate)
+        return statement if bank_id is None else statement.where(Mandate.bank_id == bank_id)
+
+    def decisions_of_bank():
+        statement = select(DecisionLog)
+        return statement if bank_id is None else statement.where(DecisionLog.bank_id == bank_id)
+
+    cards = db.scalars(cards_of_bank().order_by(CardToken.id).limit(GUARD_CARDS)).all()
+    mandate_total = db.scalar(select(func.count()).select_from(mandates_of_bank().subquery())) or 0
+    card_total = db.scalar(select(func.count()).select_from(cards_of_bank().subquery())) or 0
+    mandates = db.scalars(mandates_of_bank().order_by(Mandate.id.desc()).limit(GUARD_MANDATES)).all()
+    decisions = db.scalars(decisions_of_bank().order_by(DecisionLog.id.desc()).limit(8)).all()
     return {
         "page": "guard",
         "cards": cards,
@@ -168,7 +318,7 @@ def guard_context(db: Session, result=None, form=None) -> dict:
 @router.get("/guard", response_class=HTMLResponse)
 def guard_page(request: Request, db: Session = Depends(get_db)):
     cookie = _signed_in(request, db)
-    return _render(request, "guard.html", guard_context(db), cookie)
+    return _render(request, "guard.html", guard_context(db, bank_id=viewer_bank(request)), cookie)
 
 
 @router.post("/guard", response_class=HTMLResponse)
@@ -197,7 +347,7 @@ def guard_submit(
         return _render(
             request,
             "guard.html",
-            guard_context(db, form=form, result={"error": "Enter the amount in naira, for example 2500."}),
+            guard_context(db, form=form, result={"error": "Enter the amount in naira, for example 2500."}, bank_id=viewer_bank(request)),
             cookie,
             status_code=422,
         )
@@ -222,7 +372,7 @@ def guard_submit(
         "merchant_id": merchant_id,
         "pan_token": pan_token,
     }
-    return _render(request, "guard.html", guard_context(db, result=result, form=form), cookie)
+    return _render(request, "guard.html", guard_context(db, result=result, form=form, bank_id=viewer_bank(request)), cookie)
 
 
 @router.post("/guard/mandates/{mandate_id}/cancel")
@@ -263,6 +413,7 @@ def create_mandate_form(
             expires_at=utcnow().replace(microsecond=0) + timedelta(days=365),
             notice_sent_at=utcnow(),
             status="active",
+            bank_id=viewer_bank(request),
         )
         db.add(mandate)
         db.commit()
@@ -272,11 +423,16 @@ def create_mandate_form(
 @router.get("/cards", response_class=HTMLResponse)
 def cards_page(request: Request, page: int = Query(1, ge=1), db: Session = Depends(get_db)):
     cookie = _signed_in(request, db)
-    total = db.scalar(select(func.count()).select_from(CardToken)) or 0
+    bank_id = viewer_bank(request)
+    scope = ~CardToken.token.startswith("tok_visit_")
+    if bank_id is not None:
+        scope = and_(scope, CardToken.bank_id == bank_id)
+    total = db.scalar(select(func.count()).select_from(CardToken).where(scope)) or 0
     pages = max(1, -(-total // CARDS_PER_PAGE))
     page = min(page, pages)
     cards = db.scalars(
         select(CardToken)
+        .where(scope)
         .order_by(CardToken.id)
         .offset((page - 1) * CARDS_PER_PAGE)
         .limit(CARDS_PER_PAGE)
@@ -311,15 +467,21 @@ def cards_page(request: Request, page: int = Query(1, ge=1), db: Session = Depen
             "page_no": page,
             "pages": pages,
             "per_card": MANDATES_PER_CARD,
-            "all_mandates": db.scalar(select(func.count()).select_from(Mandate)) or 0,
+            "all_mandates": db.scalar(
+                select(func.count()).select_from(Mandate)
+                if bank_id is None
+                else select(func.count()).select_from(Mandate).where(Mandate.bank_id == bank_id)
+            ) or 0,
         },
         cookie,
     )
 
 
 @router.post("/cards/{token}/freeze")
-def freeze_card(token: str, db: Session = Depends(get_db)):
+def freeze_card(token: str, request: Request, db: Session = Depends(get_db)):
     card = db.scalar(select(CardToken).where(CardToken.token == token))
+    if card is not None and viewer_bank(request) is not None and card.bank_id != viewer_bank(request):
+        card = None
     if card is not None and card.status != "frozen":
         card.status = "frozen"
         card.frozen_at = utcnow()
@@ -333,18 +495,26 @@ def sandbox(request: Request, db: Session = Depends(get_db)):
     return _render(
         request,
         "sandbox.html",
-        {"page": "sandbox", "issued": None, "cards": db.scalars(select(CardToken)).all()},
+        {"page": "sandbox", "issued": None, "cards": db.scalars(_cards_query(request)).all()},
         cookie,
     )
+
+
+@router.post("/sandbox/reset")
+def sandbox_reset(db: Session = Depends(get_db)):
+    from .data import reset_sandbox
+
+    reset_sandbox(db)
+    return RedirectResponse("/sandbox?reset=1", status_code=303)
 
 
 @router.post("/sandbox", response_class=HTMLResponse)
 def sandbox_issue(request: Request, label: str = Form("sandbox"), db: Session = Depends(get_db)):
     cookie = _signed_in(request, db)
-    issued = create_api_key(db, label)
+    issued = create_api_key(db, label, bank_id=viewer_bank(request))
     return _render(
         request,
         "sandbox.html",
-        {"page": "sandbox", "issued": issued, "label": label, "cards": db.scalars(select(CardToken)).all()},
+        {"page": "sandbox", "issued": issued, "label": label, "cards": db.scalars(_cards_query(request)).all()},
         cookie,
     )
