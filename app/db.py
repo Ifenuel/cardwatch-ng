@@ -1,15 +1,17 @@
 """Database engine and session helpers.
 
-On a serverless host each instance is short lived and there may be many of
-them, so a fixed pool per instance soon runs the database out of connections.
-Postgres is therefore used with one connection per request, closed straight
-away, and every statement is capped at eight seconds so one slow query cannot
-hold a worker until the platform kills it. SQLite keeps a small pool because
-it is a single file on one machine.
+The hosted database allows twenty connections in total, and a serverless host
+runs many short lived instances of this service. A default pool of five per
+instance would use the whole allowance with four instances and refuse the
+fifth, so each instance keeps one connection open and may open one more under
+load. Requests wait up to four seconds for a free connection and then fail
+with a clear error instead of hanging.
+
+Every statement is capped at eight seconds. A slow query gives up rather than
+holding a connection until the platform kills the worker.
 """
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base, sessionmaker
-from sqlalchemy.pool import NullPool
 
 from .config import get_settings
 
@@ -20,6 +22,10 @@ _session_factory = None
 
 STATEMENT_TIMEOUT_MS = 8000
 CONNECT_TIMEOUT_S = 5
+POOL_SIZE = 1
+MAX_OVERFLOW = 1
+POOL_TIMEOUT_S = 4
+POOL_RECYCLE_S = 280
 
 
 def get_engine():
@@ -45,12 +51,19 @@ def get_engine():
             _engine = create_engine(
                 url,
                 future=True,
-                poolclass=NullPool,
-                connect_args={
-                    "connect_timeout": CONNECT_TIMEOUT_S,
-                    "options": f"-c statement_timeout={STATEMENT_TIMEOUT_MS}",
-                },
+                pool_pre_ping=True,
+                pool_size=POOL_SIZE,
+                max_overflow=MAX_OVERFLOW,
+                pool_timeout=POOL_TIMEOUT_S,
+                pool_recycle=POOL_RECYCLE_S,
+                connect_args={"connect_timeout": CONNECT_TIMEOUT_S},
             )
+
+            @event.listens_for(_engine, "connect")
+            def _postgres_timeout(connection, _record):
+                cursor = connection.cursor()
+                cursor.execute(f"SET statement_timeout = {STATEMENT_TIMEOUT_MS}")
+                cursor.close()
     return _engine
 
 
