@@ -1,309 +1,304 @@
-"""Customer API. Session cookie in, JSON out."""
+"""The guard and desk API, version 1."""
 from __future__ import annotations
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel
-from sqlalchemy import func, or_, select
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .clock import assess, check_disputes
-from .config import get_settings
+from . import guard
+from .clock import assess
 from .db import get_db
-from .models import Alert, Card, CardAuthorisation, Customer, Dispute, MerchantBlock
-from .security import COOKIE_NAME, authenticate, customer_from_cookie, end_session, start_session
+from .letters import build_letter
+from .models import ApiKey, CardToken, Case, DecisionLog, Mandate, MerchantBlock
+from .security import (
+    COOKIE_NAME,
+    api_key_from_request,
+    create_api_key,
+    session_is_valid,
+)
 from .timeutil import as_utc, utcnow
+from .velocity import get_store, local_limiter
 
-router = APIRouter(prefix="/api/v1", tags=["cardwatch"])
+router = APIRouter(prefix="/v1", tags=["guard"])
 
-CHANNELS = {"web", "pos", "atm", "mobile"}
-
-
-class LoginIn(BaseModel):
-    email: str
-    password: str
+RATE_LIMIT_PER_MINUTE = 100
 
 
-class DisputeIn(BaseModel):
-    descriptor: str
-    bank_name: str
-    channel: str = "web"
-    amount_kobo: int
-    charged_at: datetime
-    reported_at: datetime | None = None
-    card_token: str | None = None
-    merchant_id: str | None = None
-    notes: str | None = None
+class AuthoriseIn(BaseModel):
+    mti: str = "0100"
+    stan: str
+    pan_token: str
+    merchant_id: str
+    amount: int = Field(gt=0, description="amount in kobo")
+    currency: str = "NGN"
+    entry_mode: str = "ecom"
+    mit_indicator: str = "CIT"
+    network_transaction_id: str | None = None
+
+
+class MandateIn(BaseModel):
+    card_token: str
+    merchant_id: str
+    merchant_name: str
+    max_amount: int = Field(gt=0, description="cap in kobo")
+    period: str = "monthly"
+    max_count_per_period: int = Field(gt=0, default=1)
+    expires_at: datetime
+    notice_sent_at: datetime | None = None
 
 
 class BlockIn(BaseModel):
     reason: str | None = None
 
 
-def current_customer(request: Request, db: Session = Depends(get_db)) -> Customer:
-    customer = customer_from_cookie(db, request.cookies.get(COOKIE_NAME))
-    if customer is None:
-        raise HTTPException(status_code=401, detail="login required")
-    return customer
+class KeyIn(BaseModel):
+    label: str = "sandbox"
 
 
-def clock_payload(dispute: Dispute) -> dict:
-    clock = assess(dispute)
-    return {
-        "ack_due": clock.ack_due.isoformat(),
-        "resolution_due": clock.resolution_due.isoformat(),
-        "escalation_due": clock.escalation_due.isoformat(),
-        "acknowledgement": clock.ack_status,
-        "resolution": clock.resolution_status,
-        "overall": clock.overall,
-        "breaches": clock.breaches,
-        "escalation_eligible": clock.escalation_eligible,
-        "hours_to_resolution": round(clock.hours_to_resolution, 2),
-        "days_since_report": round(clock.days_since_report, 2),
-    }
+def caller(
+    request: Request,
+    x_api_key: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> str:
+    """A request needs a sandbox key or a browser session. No sign up either way."""
+    if x_api_key:
+        key = api_key_from_request(db, x_api_key)
+        if key is None:
+            raise HTTPException(status_code=401, detail="invalid or revoked api key")
+        store = get_store()
+        allowed = True
+        if store.available:
+            try:
+                allowed = store.hit(f"rate:{key.prefix}", 60, utcnow().timestamp()) <= RATE_LIMIT_PER_MINUTE
+            except RuntimeError:
+                allowed = local_limiter.allow(key.prefix, RATE_LIMIT_PER_MINUTE)
+        else:
+            allowed = local_limiter.allow(key.prefix, RATE_LIMIT_PER_MINUTE)
+        if not allowed:
+            raise HTTPException(status_code=429, detail="rate limit is 100 calls a minute per key")
+        key.last_used_at = utcnow()
+        db.commit()
+        return "api_key"
+    if session_is_valid(db, request.cookies.get(COOKIE_NAME)):
+        return "session"
+    raise HTTPException(status_code=401, detail="send X-API-Key or use the sandbox page")
 
 
-def dispute_payload(dispute: Dispute) -> dict:
-    return {
-        "reference": dispute.reference,
-        "bank_name": dispute.bank_name,
-        "descriptor": dispute.descriptor,
-        "channel": dispute.channel,
-        "amount_kobo": dispute.amount_kobo,
-        "currency": dispute.currency,
-        "card_token": dispute.card_token,
-        "card_last4": dispute.card.last4 if dispute.card else None,
-        "merchant_id": dispute.merchant_id,
-        "charged_at": as_utc(dispute.charged_at).isoformat(),
-        "reported_at": as_utc(dispute.reported_at).isoformat(),
-        "acknowledged_at": as_utc(dispute.acknowledged_at).isoformat() if dispute.acknowledged_at else None,
-        "resolved_at": as_utc(dispute.resolved_at).isoformat() if dispute.resolved_at else None,
-        "refunded_at": as_utc(dispute.refunded_at).isoformat() if dispute.refunded_at else None,
-        "tracking_number": dispute.tracking_number,
-        "status": dispute.status,
-        "notes": dispute.notes,
-        "clock": clock_payload(dispute),
-    }
-
-
-def _customer_card(db: Session, customer: Customer, token: str) -> Card:
-    card = db.scalar(select(Card).where(Card.token == token, Card.customer_id == customer.id))
-    if card is None:
-        raise HTTPException(status_code=404, detail="card token not found")
-    return card
-
-
-def _next_reference(db: Session) -> str:
-    year = utcnow().year
-    count = db.scalar(select(func.count()).select_from(Dispute)) or 0
-    while True:
-        count += 1
-        reference = f"CW-{year}-{count:04d}"
-        if db.scalar(select(Dispute.id).where(Dispute.reference == reference)) is None:
-            return reference
-
-
-@router.post("/auth/login")
-def login(payload: LoginIn, response: Response, db: Session = Depends(get_db)):
-    customer = authenticate(db, payload.email, payload.password)
-    if customer is None:
-        raise HTTPException(status_code=401, detail="wrong email or password")
-    cookie = start_session(db, customer)
-    settings = get_settings()
-    response.set_cookie(
-        COOKIE_NAME,
-        cookie,
-        max_age=settings.session_hours * 3600,
-        httponly=True,
-        samesite="lax",
-        secure=settings.app_env == "production",
-        path="/",
+@router.post("/authorise")
+def authorise(payload: AuthoriseIn, request: Request, db: Session = Depends(get_db)):
+    source = caller(request, request.headers.get("x-api-key"), db)
+    charge = guard.Charge(
+        mti=payload.mti,
+        stan=payload.stan,
+        pan_token=payload.pan_token,
+        merchant_id=payload.merchant_id,
+        amount=payload.amount,
+        currency=payload.currency,
+        entry_mode=payload.entry_mode,
+        mit_indicator=payload.mit_indicator,
+        network_transaction_id=payload.network_transaction_id,
     )
-    return {"customer": {"id": customer.id, "name": customer.name, "email": customer.email}}
-
-
-@router.post("/auth/logout")
-def logout(request: Request, response: Response, db: Session = Depends(get_db)):
-    end_session(db, request.cookies.get(COOKIE_NAME))
-    response.delete_cookie(COOKIE_NAME, path="/")
-    return {"ok": True}
-
-
-@router.get("/auth/me")
-def me(customer: Customer = Depends(current_customer)):
-    return {"id": customer.id, "name": customer.name, "email": customer.email}
+    decision = guard.authorise(db, charge, source="lab" if source == "api_key" else "screen")
+    return {
+        "decision_id": decision.decision_id,
+        "decision": decision.decision,
+        "reason_codes": decision.reason_codes,
+        "mandate_id": decision.matched_mandate_id,
+        "latency_ms": decision.latency_ms,
+        "note": decision.note,
+    }
 
 
 @router.get("/cards")
-def list_cards(customer: Customer = Depends(current_customer), db: Session = Depends(get_db)):
-    cards = db.scalars(select(Card).where(Card.customer_id == customer.id).order_by(Card.id)).all()
-    blocked = {
-        row.merchant_id
-        for row in db.scalars(select(MerchantBlock).where(MerchantBlock.customer_id == customer.id))
-    }
+def list_cards(request: Request, db: Session = Depends(get_db), x_api_key: str | None = Header(default=None)):
+    caller(request, x_api_key, db)
+    cards = db.scalars(select(CardToken).order_by(CardToken.id)).all()
     result = []
     for card in cards:
-        rows = db.execute(
-            select(
-                CardAuthorisation.merchant_id,
-                func.max(CardAuthorisation.descriptor),
-                func.count(CardAuthorisation.id),
-                func.max(CardAuthorisation.authorised_at),
-            )
-            .where(CardAuthorisation.card_token == card.token)
-            .group_by(CardAuthorisation.merchant_id)
-            .order_by(func.count(CardAuthorisation.id).desc())
-        ).all()
-        merchants = [
-            {
-                "merchant_id": merchant_id,
-                "descriptor": descriptor,
-                "authorisations": count,
-                "last_seen": as_utc(last_seen).isoformat() if last_seen else None,
-                "blocked": merchant_id in blocked,
-            }
-            for merchant_id, descriptor, count, last_seen in rows
-        ]
+        mandates = db.scalars(select(Mandate).where(Mandate.card_token == card.token)).all()
         result.append(
             {
                 "token": card.token,
                 "last4": card.last4,
-                "bin6": card.bin6,
-                "scheme": card.scheme,
                 "status": card.status,
-                "frozen_at": as_utc(card.frozen_at).isoformat() if card.frozen_at else None,
-                "revoked_at": as_utc(card.revoked_at).isoformat() if card.revoked_at else None,
-                "merchants": merchants,
+                "customer_id": card.customer_id,
+                "merchants": [
+                    {
+                        "mandate_id": m.id,
+                        "merchant_id": m.merchant_id,
+                        "merchant_name": m.merchant_name,
+                        "max_amount": m.max_amount,
+                        "period": m.period,
+                        "status": m.status,
+                        "expires_at": as_utc(m.expires_at).isoformat(),
+                    }
+                    for m in mandates
+                ],
             }
         )
     return {"cards": result}
 
 
-@router.post("/cards/{token}/revoke")
-def revoke_card(token: str, customer: Customer = Depends(current_customer), db: Session = Depends(get_db)):
-    card = _customer_card(db, customer, token)
-    if card.status != "revoked":
-        card.status = "revoked"
-        card.revoked_at = utcnow()
-        db.commit()
-    return {"token": card.token, "status": card.status, "revoked_at": as_utc(card.revoked_at).isoformat()}
-
-
 @router.post("/cards/{token}/freeze")
-def freeze_card(token: str, customer: Customer = Depends(current_customer), db: Session = Depends(get_db)):
-    card = _customer_card(db, customer, token)
-    if card.status == "revoked":
-        raise HTTPException(status_code=409, detail="a revoked card cannot be frozen")
-    card.status = "frozen"
-    card.frozen_at = utcnow()
+def freeze_card(token: str, request: Request, db: Session = Depends(get_db), x_api_key: str | None = Header(default=None)):
+    caller(request, x_api_key, db)
+    card = db.scalar(select(CardToken).where(CardToken.token == token))
+    if card is None:
+        raise HTTPException(status_code=404, detail="card token not found")
+    if card.status != "frozen":
+        card.status = "frozen"
+        card.frozen_at = utcnow()
+        db.commit()
+    return {"token": card.token, "status": card.status}
+
+
+@router.post("/mandates", status_code=201)
+def create_mandate(payload: MandateIn, request: Request, db: Session = Depends(get_db), x_api_key: str | None = Header(default=None)):
+    caller(request, x_api_key, db)
+    card = db.scalar(select(CardToken).where(CardToken.token == payload.card_token))
+    if card is None:
+        raise HTTPException(status_code=404, detail="card token not found")
+    if payload.period not in guard.PERIOD_DAYS:
+        raise HTTPException(status_code=422, detail="period must be daily, weekly, monthly or yearly")
+    if card.status != "active":
+        raise HTTPException(status_code=409, detail="card is not active")
+    mandate = Mandate(
+        card_token=payload.card_token,
+        merchant_id=payload.merchant_id,
+        merchant_name=payload.merchant_name,
+        max_amount=payload.max_amount,
+        period=payload.period,
+        max_count_per_period=payload.max_count_per_period,
+        expires_at=as_utc(payload.expires_at),
+        notice_sent_at=as_utc(payload.notice_sent_at),
+        status="active",
+    )
+    db.add(mandate)
     db.commit()
-    return {"token": card.token, "status": card.status, "frozen_at": as_utc(card.frozen_at).isoformat()}
+    db.refresh(mandate)
+    return mandate_payload(mandate)
+
+
+def mandate_payload(mandate: Mandate) -> dict:
+    return {
+        "id": mandate.id,
+        "card_token": mandate.card_token,
+        "merchant_id": mandate.merchant_id,
+        "merchant_name": mandate.merchant_name,
+        "max_amount": mandate.max_amount,
+        "period": mandate.period,
+        "max_count_per_period": mandate.max_count_per_period,
+        "expires_at": as_utc(mandate.expires_at).isoformat(),
+        "status": mandate.status,
+        "notice_sent_at": as_utc(mandate.notice_sent_at).isoformat() if mandate.notice_sent_at else None,
+        "cancelled_at": as_utc(mandate.cancelled_at).isoformat() if mandate.cancelled_at else None,
+    }
+
+
+@router.get("/mandates")
+def list_mandates(request: Request, db: Session = Depends(get_db), x_api_key: str | None = Header(default=None)):
+    caller(request, x_api_key, db)
+    mandates = db.scalars(select(Mandate).order_by(Mandate.id.desc())).all()
+    return {"mandates": [mandate_payload(m) for m in mandates]}
+
+
+@router.post("/mandates/{mandate_id}/cancel")
+def cancel_mandate(mandate_id: int, request: Request, db: Session = Depends(get_db), x_api_key: str | None = Header(default=None)):
+    caller(request, x_api_key, db)
+    mandate = db.get(Mandate, mandate_id)
+    if mandate is None:
+        raise HTTPException(status_code=404, detail="mandate not found")
+    if mandate.status != "cancelled":
+        mandate.status = "cancelled"
+        mandate.cancelled_at = utcnow()
+        db.commit()
+    return mandate_payload(mandate)
 
 
 @router.post("/merchants/{merchant_id}/block")
 def block_merchant(
     merchant_id: str,
     payload: BlockIn,
-    customer: Customer = Depends(current_customer),
+    request: Request,
     db: Session = Depends(get_db),
+    x_api_key: str | None = Header(default=None),
 ):
-    row = db.scalar(
-        select(MerchantBlock).where(
-            MerchantBlock.customer_id == customer.id, MerchantBlock.merchant_id == merchant_id
-        )
-    )
+    caller(request, x_api_key, db)
+    row = db.scalar(select(MerchantBlock).where(MerchantBlock.merchant_id == merchant_id))
     if row is None:
-        row = MerchantBlock(customer_id=customer.id, merchant_id=merchant_id, reason=payload.reason)
+        row = MerchantBlock(merchant_id=merchant_id, reason=payload.reason)
         db.add(row)
         db.commit()
-    return {"merchant_id": merchant_id, "blocked": True, "reason": row.reason}
+    return {"merchant_id": merchant_id, "blocked": True}
 
 
-@router.get("/alerts")
-def list_alerts(
+@router.get("/decisions")
+def list_decisions(
+    request: Request,
     limit: int = 50,
-    kind: str | None = None,
-    customer: Customer = Depends(current_customer),
     db: Session = Depends(get_db),
+    x_api_key: str | None = Header(default=None),
 ):
-    tokens = select(Card.token).where(Card.customer_id == customer.id)
-    auth_ids = select(CardAuthorisation.id).where(CardAuthorisation.card_token.in_(tokens))
-    dispute_ids = select(Dispute.id).where(Dispute.customer_id == customer.id)
-    stmt = select(Alert).where(or_(Alert.auth_id.in_(auth_ids), Alert.dispute_id.in_(dispute_ids)))
-    if kind:
-        stmt = stmt.where(Alert.kind == kind)
-    stmt = stmt.order_by(Alert.created_at.desc()).limit(min(max(limit, 1), 200))
-    rows = db.scalars(stmt).all()
+    caller(request, x_api_key, db)
+    rows = db.scalars(select(DecisionLog).order_by(DecisionLog.id.desc()).limit(min(limit, 200))).all()
     return {
-        "alerts": [
+        "decisions": [
             {
-                "id": alert.id,
-                "kind": alert.kind,
-                "message": alert.message,
-                "reason_codes": alert.reason_codes or [],
-                "risk_score": alert.risk_score,
-                "status": alert.status,
-                "created_at": as_utc(alert.created_at).isoformat(),
-                "dispute_id": alert.dispute_id,
-                "auth_id": alert.auth_id,
+                "id": row.id,
+                "decision": row.decision,
+                "reason_codes": row.reason_codes or [],
+                "amount": row.amount,
+                "merchant_id": row.merchant_id,
+                "mit_indicator": row.mit_indicator,
+                "latency_ms": float(row.latency_ms),
+                "source": row.source,
+                "created_at": as_utc(row.created_at).isoformat(),
             }
-            for alert in rows
+            for row in rows
         ]
     }
 
 
 @router.get("/disputes")
-def list_disputes(customer: Customer = Depends(current_customer), db: Session = Depends(get_db)):
-    rows = db.scalars(
-        select(Dispute).where(Dispute.customer_id == customer.id).order_by(Dispute.reported_at.desc())
-    ).all()
-    return {"disputes": [dispute_payload(row) for row in rows]}
+def list_disputes(request: Request, db: Session = Depends(get_db), x_api_key: str | None = Header(default=None)):
+    caller(request, x_api_key, db)
+    cases = db.scalars(select(Case).order_by(Case.case_id)).all()
+    payload = []
+    for case in cases:
+        clock = assess(case)
+        payload.append(
+            {
+                "case_id": case.case_id,
+                "bank": case.bank,
+                "amount_ngn": float(case.amount_ngn) if case.amount_ngn is not None else None,
+                "reported": clock.reported.isoformat() if clock.reported else None,
+                "refund_due": clock.refund_due.isoformat() if clock.refund_due else None,
+                "first_review_due": clock.first_review_due.isoformat() if clock.first_review_due else None,
+                "escalation_opens": clock.escalation_opens.isoformat() if clock.escalation_opens else None,
+                "status": clock.overall,
+            }
+        )
+    return {"disputes": payload}
 
 
-@router.post("/disputes", status_code=201)
-def open_dispute(payload: DisputeIn, customer: Customer = Depends(current_customer), db: Session = Depends(get_db)):
-    if payload.channel not in CHANNELS:
-        raise HTTPException(status_code=422, detail=f"channel must be one of {sorted(CHANNELS)}")
-    if payload.amount_kobo <= 0:
-        raise HTTPException(status_code=422, detail="amount_kobo must be positive")
-    charged = as_utc(payload.charged_at)
-    reported = as_utc(payload.reported_at) or utcnow()
-    if reported < charged:
-        raise HTTPException(status_code=422, detail="reported_at cannot be before charged_at")
-
-    card = None
-    if payload.card_token:
-        card = _customer_card(db, customer, payload.card_token)
-
-    dispute = Dispute(
-        reference=_next_reference(db),
-        customer_id=customer.id,
-        card_id=card.id if card else None,
-        card_token=card.token if card else None,
-        merchant_id=payload.merchant_id,
-        descriptor=payload.descriptor.strip()[:120],
-        bank_name=payload.bank_name.strip()[:80],
-        channel=payload.channel,
-        amount_kobo=payload.amount_kobo,
-        currency="NGN",
-        charged_at=charged,
-        reported_at=reported,
-        status="open",
-        notes=payload.notes,
-    )
-    db.add(dispute)
-    db.commit()
-    db.refresh(dispute)
-    check_disputes(db)
-    return dispute_payload(dispute)
-
-
-@router.get("/disputes/{reference}")
-def read_dispute(reference: str, customer: Customer = Depends(current_customer), db: Session = Depends(get_db)):
-    dispute = db.scalar(
-        select(Dispute).where(Dispute.reference == reference, Dispute.customer_id == customer.id)
-    )
-    if dispute is None:
+@router.get("/disputes/{case_id}/letter", response_class=PlainTextResponse)
+def dispute_letter(case_id: str, request: Request, db: Session = Depends(get_db), x_api_key: str | None = Header(default=None)):
+    caller(request, x_api_key, db)
+    case = db.scalar(select(Case).where(Case.case_id == case_id))
+    if case is None:
         raise HTTPException(status_code=404, detail="dispute not found")
-    return dispute_payload(dispute)
+    return PlainTextResponse(
+        build_letter(case),
+        headers={"Content-Disposition": f'attachment; filename="{case.case_id}.txt"'},
+    )
+
+
+@router.post("/keys", status_code=201)
+def issue_key(payload: KeyIn, db: Session = Depends(get_db)):
+    """No sign up and no email. The key is shown once and stored hashed."""
+    plain = create_api_key(db, payload.label)
+    return {"key": plain, "label": payload.label, "note": "shown once, stored hashed"}
