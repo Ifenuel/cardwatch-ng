@@ -33,9 +33,9 @@ The API is under `/v1` on the same host. Light and dark are both supported.
 | Hosted database | Postgres. The schema comes from the migration and the rows from `data/cases.csv` and `data/bank-redress.csv`. A freeze or a new mandate survives a restart. |
 | Postgres and Redis | Postgres runs the hosted demo and CI. Redis is supported in `docker-compose.yml` and CI; the hosted demo keeps its counters in the process. |
 
-## Run it on your own machine
+## Run the system yourself
 
-This is only for a local run. The hosted site is the live link above.
+The live site above needs none of this. These steps are for a team that runs the service on its own hardware.
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
@@ -45,11 +45,10 @@ python -m app.seed
 uvicorn app.main:app --reload --port 3000
 ```
 
-On your own machine the desk is at http://localhost:3000/desk. The API is under `/v1`.
+Uvicorn prints the address it is listening on. Add `/desk` to that address to open the desk, and `/v1` to reach the API.
 
-Environment variables are listed in `.env.example`. A local run needs only
-`SECRET_KEY`; `DATABASE_URL` defaults to SQLite and `REDIS_URL` defaults to an
-in-process counter store.
+Environment variables are listed in `.env.example`. The service needs only `SECRET_KEY`;
+`DATABASE_URL` defaults to SQLite and `REDIS_URL` defaults to an in-process counter store.
 
 ## The guard
 
