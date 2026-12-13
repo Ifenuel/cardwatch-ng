@@ -5,6 +5,13 @@ import os
 import secrets
 
 
+def _default_redis_url() -> str:
+    # No Redis configured means the counters live in this process. On a
+    # single instance that is correct. A Redis URL that is configured but
+    # unreachable is a different case: the guard fails closed there.
+    return "memory://"
+
+
 def _default_database_url() -> str:
     # On Vercel only /tmp is writable. The data is rebuilt from data/*.csv.
     if os.environ.get("VERCEL"):
@@ -35,7 +42,7 @@ def get_settings() -> Settings:
 
     return Settings(
         database_url=os.environ.get("DATABASE_URL") or _default_database_url(),
-        redis_url=os.environ.get("REDIS_URL", ""),
+        redis_url=(os.environ.get("REDIS_URL") or "").strip() or _default_redis_url(),
         secret_key=secret_key,
         app_env=app_env,
         demo_email=os.environ.get("DEMO_EMAIL", "demo@cardwatch.ng"),
