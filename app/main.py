@@ -6,7 +6,7 @@ import anyio.to_thread
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from . import api, screens
+from . import api, screens, visitor
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -28,6 +28,7 @@ app = FastAPI(
 
 app.include_router(api.router)
 app.include_router(screens.router)
+app.include_router(visitor.router)
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 
 

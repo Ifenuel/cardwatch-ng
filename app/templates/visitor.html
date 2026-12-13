@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Try your own card | CardWatch NG{% endblock %}
+{% block content %}
+<section class="head">
+  <p class="eyebrow">Bring your own card</p>
+  <h1>Put a card in and see the answer.</h1>
+  <p class="lede">The guard reads the number once, checks its check digit, keeps the last four digits and the network, and drops the rest. The number is not stored, not logged and not sent anywhere.</p>
+</section>
+
+<section class="note">
+  <h2>What happens to the number</h2>
+  <p>The full card number lives in memory for one request. The database keeps the last four digits and the network name, nothing more. There is no card number column in the schema, so it cannot be saved by mistake.</p>
+  <p>Use a test number, or your own card if you accept that this is a demonstration, not a payment. <b>4111 1111 1111 1111</b> is a public test number that passes the check digit.</p>
+</section>
+
+<section class="split">
+  <div>
+    <h2>Send a charge</h2>
+    <form class="form" method="post" action="/try" autocomplete="off">
+      <label for="card_number">Card number</label>
+      <input id="card_number" name="card_number" inputmode="numeric" maxlength="23" placeholder="4111 1111 1111 1111" autocomplete="off" spellcheck="false" required>
+
+      <label for="merchant_id">Merchant id</label>
+      <input id="merchant_id" name="merchant_id" value="{{ form.merchant_id }}" required>
+
+      <label for="amount">Amount in naira</label>
+      <input id="amount" name="amount" inputmode="decimal" value="{{ form.amount }}" required>
+
+      <label for="mit_indicator">Message type</label>
+      <select id="mit_indicator" name="mit_indicator">
+        <option value="CIT" {{ "selected" if form.mit_indicator == "CIT" }}>CIT, the cardholder is paying now</option>
+        <option value="MIT" {{ "selected" if form.mit_indicator == "MIT" }}>MIT, the merchant charges the saved card</option>
+      </select>
+
+      <label for="entry_mode">Entry mode</label>
+      <select id="entry_mode" name="entry_mode">
+        {% for mode in ["contactless", "chip", "ecom", "token", "nfc"] %}
+        <option value="{{ mode }}" {{ "selected" if form.entry_mode == mode }}>{{ mode }}</option>
+        {% endfor %}
+      </select>
+
+      <button class="action" type="submit">Send this charge</button>
+    </form>
+
+    {% if result %}
+    <div class="result" role="status">
+      {% if result.error %}
+      <p class="status overdue">{{ result.error }}</p>
+      {% else %}
+      <p class="eyebrow">Decision</p>
+      <p class="decision {{ 'approve' if result.decision == 'APPROVE' else 'decline' }}">{{ result.decision }}</p>
+      <p class="mono-note">{{ result.amount }} at {{ result.merchant_id }} / {{ result.latency_ms }} ms</p>
+      <p class="mono-note">{{ result.network }} ending ••{{ result.last4 }} / {{ result.mit_indicator }} / {{ result.entry_mode }}</p>
+      {% if result.reasons %}
+      <ul class="reasons">
+        {% for code, sentence in result.reasons %}
+        <li><span class="code">{{ code }}</span> {{ sentence }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="mono-note">Approved with no reason code. The card is live and the message is within its limits.</p>
+      {% endif %}
+      {% if result.note %}<p class="mono-note">Note: {{ result.note }}</p>{% endif %}
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  <div>
+    <h2>What the answer means</h2>
+    <div class="note">
+      <p>A cardholder paying now, by tap, chip or online checkout, needs a live card. That is all. The guard approves it unless the card is frozen, the merchant is blocked, or too many attempts came in ten minutes.</p>
+      <p>A merchant charging a saved card later needs a mandate: an agreement with a cap, a period, a charge count and a notice. A card you have just entered has no mandate, so a merchant initiated charge on it is declined with <span class="code">NO_MANDATE</span>. That is the correct answer, not a fault.</p>
+      <p>To see an approval on a merchant initiated charge, use a sandbox card that has a mandate, on the <a href="/guard">guard page</a>.</p>
+    </div>
+  </div>
+</section>
+{% endblock %}
