@@ -28,23 +28,24 @@ body {
   letter-spacing: .14em;
 }
 
-.mark {
+.brand .mark {
   width: 24px;
   height: 24px;
   display: grid;
   place-items: center;
   background: var(--green);
-  color: var(--bg);
+  color: #f7f5f0;
   font-family: var(--mono);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: .02em;
   border-radius: 2px;
+  border-bottom: 0;
 }
 
-[data-theme="dark"] .mark { color: #06120c; }
+[data-theme="dark"] .brand .mark { color: #06120c; }
 
-.brand .nm { font-family: var(--mono); font-size: 12px; letter-spacing: .16em; }
+.brand .nm { font-family: var(--mono); font-size: 12px; letter-spacing: .16em; color: var(--ink); }
 .brand .ng { font-family: var(--mono); font-size: 9px; letter-spacing: .18em; color: var(--muted); }
 
 .nav { align-items: center; }
