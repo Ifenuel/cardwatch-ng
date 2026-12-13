@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Decision log | CardWatch NG{% endblock %}
+{% block content %}
+<section class="head">
+  <p class="eyebrow">Decision log</p>
+  <h1>{% if ok %}The chain holds.{% else %}The chain is broken.{% endif %}</h1>
+  <p class="lede">{{ "{:,}".format(rows) }} decisions walked. Every one carries a hash of the decision before it, so a single edited row shows here.</p>
+</section>
+
+<section class="note">
+  <h2>What this proves</h2>
+  <p>A clean walk means no saved decision was changed after it was written. If a row is edited, the hash after it stops matching and this page says the chain is broken.</p>
+  {% if not ok %}
+  <p class="status overdue">One or more rows do not match. Compare the log against the bank's own copy before you trust it.</p>
+  {% endif %}
+  <p><a class="action" href="/audit">Check again</a></p>
+</section>
+{% endblock %}
