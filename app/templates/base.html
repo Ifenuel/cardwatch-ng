@@ -95,11 +95,24 @@
     document.addEventListener("DOMContentLoaded", function(){
       var pending = null;
       try { pending = sessionStorage.getItem(KEY); sessionStorage.removeItem(KEY); } catch (e) {}
-      if (pending) { show(pending); return; }
+      if (pending) { show(pending); }
+
       var result = document.querySelector(".result");
-      if (result && !result.closest("section.head")) {
-        result.scrollIntoView({ block: "center", behavior: "smooth" });
+      if (!result) return;
+
+      var decision = result.querySelector(".decision");
+      if (decision) {
+        var codes = [];
+        var nodes = result.querySelectorAll(".reasons .code");
+        for (var i = 0; i < nodes.length; i++) { codes.push(nodes[i].textContent.trim()); }
+        var word = decision.textContent.trim() === "APPROVE" ? "Approved" : "Declined";
+        show(word + (codes.length ? " \u00b7 " + codes.join(" ") : "") + ". The full answer is below.");
+      } else {
+        var failure = result.querySelector(".status");
+        if (failure) { show(failure.textContent.trim()); }
       }
+
+      result.scrollIntoView({ block: "center", behavior: "smooth" });
     });
   })();
   </script>
