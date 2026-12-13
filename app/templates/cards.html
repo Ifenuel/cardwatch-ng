@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Cards | CardWatch NG{% endblock %}
+{% block content %}
+<section class="head">
+  <p class="eyebrow">Card tokens and mandates</p>
+  <h1>Which merchant can charge which card.</h1>
+  <p class="lede">Freeze a card or cancel a mandate and the next merchant-initiated charge is declined. The token is the only identifier stored.</p>
+</section>
+
+<section class="records">
+  {% for card in cards %}
+  <div class="rec static">
+    <div class="rec-head">
+      <span class="rec-title">{{ card.token }} <span class="muted">••{{ card.last4 }}</span></span>
+      <span class="status {{ card.status }}">{{ card.status }}</span>
+    </div>
+    <div class="rec-meta">
+      <span>{{ by_token.get(card.token, []) | length }} mandates</span>
+      <span>{{ card.customer_id or "not stated" }}</span>
+      <span>created {{ card.created_at | dt }}</span>
+    </div>
+    <div class="rec-foot">
+      <span class="mono-note">Freeze the token to stop every merchant.</span>
+      {% if card.status != "frozen" %}
+      <form method="post" action="/cards/{{ card.token }}/freeze">
+        <button class="linkbtn" type="submit">Freeze card</button>
+      </form>
+      {% endif %}
+    </div>
+    {% if by_token.get(card.token) %}
+    <div class="subrecords">
+      {% for mandate in by_token.get(card.token) %}
+      <div class="subrec">
+        <div class="rec-head">
+          <span class="rec-title">{{ mandate.merchant_name }}</span>
+          <span class="status {{ mandate.status }}">{{ mandate.status }}</span>
+        </div>
+        <div class="rec-meta">
+          <span>{{ mandate.max_amount | naira_kobo }} per {{ mandate.period }}</span>
+          <span>{{ mandate.max_count_per_period }} charges</span>
+          <span>expires {{ mandate.expires_at | day }}</span>
+        </div>
+        {% if mandate.status == "active" %}
+        <form method="post" action="/guard/mandates/{{ mandate.id }}/cancel">
+          <button class="linkbtn" type="submit">Cancel mandate</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</section>
+
+<p class="mono-note">The sandbox token is a test card. The freeze buttons change live state for this lab, not for a real issuer.</p>
+{% endblock %}
