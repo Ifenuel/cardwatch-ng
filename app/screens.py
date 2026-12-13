@@ -5,10 +5,10 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from fastapi import APERouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchem^y import select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import guard
@@ -60,7 +60,7 @@ templates.env.filters["pct"] = pct
 templates.env.filters["day"] = day
 templates.env.filters["dt"] = dt
 
-router = APERouter(include_in_schema=False)
+router = APIRouter(include_in_schema=False)
 
 
 def _signed_in(request: Request, db: Session) -> str | None:
@@ -117,7 +117,7 @@ def desk_context(db: Session) -> dict:
 
 @router.get("/", response_class=HTMLResponse)
 @router.get("/desk", response_class=HTMLResponse)
-def desk(request: Request, db:Session = Depends(get_db)):
+def desk(request: Request, db: Session = Depends(get_db)):
     cookie = _signed_in(request, db)
     return _render(request, "desk.html", {"page": "desk", **desk_context(db)}, cookie)
 
@@ -154,6 +154,153 @@ def guard_context(db: Session, result=None, form=None) -> dict:
 
 
 @router.get("/guard", response_class=HTMLResponse)
-def guard_page(request: Request, db:Session = Depends(get_db)):
+def guard_page(request: Request, db: Session = Depends(get_db)):
     cookie = _signed_in(request, db)
     return _render(request, "guard.html", guard_context(db), cookie)
+
+
+@router.post("/guard", response_class=HTMLResponse)
+def guard_submit(
+    request: Request,
+    pan_token: str = Form(...),
+    merchant_id: str = Form(...),
+    amount: str = Form(...),
+    mit_indicator: str = Form("CIT"),
+    entry_mode: str = Form("ecom"),
+    db: Session = Depends(get_db),
+):
+    cookie = _signed_in(request, db)
+    form = {
+        "pan_token": pan_token,
+        "merchant_id": merchant_id,
+        "amount": amount,
+        "mit_indicator": mit_indicator,
+        "entry_mode": entry_mode,
+    }
+    try:
+        naira_value = Decimal(amount.replace(",", "").strip())
+        if naira_value <= 0:
+            raise ValueError
+    except Exception:
+        return _render(
+            request,
+            "guard.html",
+            guard_context(db, form=form, result={"error": "Enter the amount in naira, for example 2500."}),
+            cookie,
+            status_code=422,
+        )
+    charge = guard.Charge(
+        mti="0100",
+        stan=f"{utcnow().microsecond:06d}",
+        pan_token=pan_token,
+        merchant_id=merchant_id,
+        amount=int(naira_value * 100),
+        currency="NGN",
+        entry_mode=entry_mode,
+        mit_indicator=mit_indicator,
+    )
+    decision = guard.authorise(db, charge, source="screen")
+    result = {
+        "decision": decision.decision,
+        "reason_codes": decision.reason_codes,
+        "latency_ms": decision.latency_ms,
+        "mandate_id": decision.matched_mandate_id,
+        "note": decision.note,
+        "amount": f"NGN {naira_value:,.2f}",
+        "merchant_id": merchant_id,
+        "pan_token": pan_token,
+    }
+    return _render(request, "guard.html", guard_context(db, result=result, form=form), cookie)
+
+
+@router.post("/guard/mandates/{mandate_id}/cancel")
+def cancel_mandate(mandate_id: int, db: Session = Depends(get_db)):
+    mandate = db.get(Mandate, mandate_id)
+    if mandate is not None and mandate.status != "cancelled":
+        mandate.status = "cancelled"
+        mandate.cancelled_at = utcnow()
+        db.commit()
+    return RedirectResponse(f"/guard?cancelled={mandate_id}", status_code=303)
+
+
+@router.post("/guard/mandates", response_class=HTMLResponse)
+def create_mandate_form(
+    request: Request,
+    card_token: str = Form(...),
+    merchant_id: str = Form(...),
+    merchant_name: str = Form(...),
+    max_amount: str = Form(...),
+    period: str = Form("monthly"),
+    max_count_per_period: int = Form(1),
+    db: Session = Depends(get_db),
+):
+    cookie = _signed_in(request, db)
+    try:
+        cap = int(Decimal(max_amount.replace(",", "").strip()) * 100)
+    except Exception:
+        cap = 0
+    card = db.scalar(select(CardToken).where(CardToken.token == card_token))
+    if card and cap > 0:
+        mandate = Mandate(
+            card_token=card_token,
+            merchant_id=merchant_id,
+            merchant_name=merchant_name,
+            max_amount=cap,
+            period=period if period in guard.PERIOD_DAYS else "monthly",
+            max_count_per_period=max(1, max_count_per_period),
+            expires_at=utcnow().replace(microsecond=0) + timedelta(days=365),
+            notice_sent_at=utcnow(),
+            status="active",
+        )
+        db.add(mandate)
+        db.commit()
+    return RedirectResponse("/guard", status_code=303)
+
+
+@router.get("/cards", response_class=HTMLResponse)
+def cards_page(request: Request, db: Session = Depends(get_db)):
+    cookie = _signed_in(request, db)
+    cards = db.scalars(select(CardToken).order_by(CardToken.id)).all()
+    mandates = db.scalars(select(Mandate).order_by(Mandate.id)).all()
+    by_token: dict[str, list[Mandate]] = {}
+    for mandate in mandates:
+        by_token.setdefault(mandate.card_token, []).append(mandate)
+    return _render(
+        request,
+        "cards.html",
+        {"page": "cards", "cards": cards, "by_token": by_token},
+        cookie,
+    )
+
+
+@router.post("/cards/{token}/freeze")
+def freeze_card(token: str, db: Session = Depends(get_db)):
+    card = db.scalar(select(CardToken).where(CardToken.token == token))
+    if card is not None and card.status != "frozen":
+        card.status = "frozen"
+        card.frozen_at = utcnow()
+        db.commit()
+    return RedirectResponse("/cards", status_code=303)
+
+
+@router.get("/sandbox", response_class=HTMLResponse)
+def sandbox(request: Request, db: Session = Depends(get_db)):
+    cookie = _signed_in(request, db)
+    return _render(
+        request,
+        "sandbox.html",
+        {"page": "sandbox", "issued": None, "cards": db.scalars(select(CardToken)).all()},
+        cookie,
+    )
+
+
+@router.post("/sandbox", response_class=HTMLResponse)
+def sandbox_issue(request: Request, label: str = Form("sandbox"), db: Session = Depends(get_db)):
+    cookie = _signed_in(request, db)
+    issued = create_api_key(db, label)
+    return _render(
+        request,
+        "sandbox.html",
+        {"page": "sandbox", "issued": issued, "label": label, "cards": db.scalars(select(CardToken)).all()},
+        cookie,
+    )
