@@ -3,13 +3,16 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import anyio.to_thread
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 
 from . import api, screens, visitor
+from .db import get_db
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -65,6 +68,67 @@ def busy_database(_request: Request, _exc: Exception) -> JSONResponse:
     return JSONResponse(status_code=503, content=BUSY, headers={"Retry-After": "1"})
 
 
+SECURITY_HEADERS = {
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "permissions-policy": "geolocation=(), camera=(), microphone=(), payment=()",
+    "cross-origin-opener-policy": "same-origin",
+    "content-security-policy": (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src https://fonts.gstatic.com; "
+        "img-src 'self' data:; "
+        "connect-src 'self'; "
+        "frame-ancestors 'none'; "
+        "base-uri 'self'; "
+        "form-action 'self'"
+    ),
+}
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Every answer carries the same protective headers, and the API speaks to this site only."""
+    response = await call_next(request)
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    origin = request.headers.get("origin")
+    if origin:
+        host = request.headers.get("host", "")
+        if origin.split("//")[-1] == host:
+            response.headers["access-control-allow-origin"] = origin
+        else:
+            if "access-control-allow-origin" in response.headers:
+                del response.headers["access-control-allow-origin"]
+    return response
+
+
 @app.get("/healthz", include_in_schema=False)
 def healthz():
     return {"status": "ok"}
+
+
+@app.get("/robots.txt", include_in_schema=False, response_class=PlainTextResponse)
+def robots() -> str:
+    """Let search engines in, and point them at the list of pages."""
+    return "User-agent: *\nAllow: /\nSitemap: https://cardwatch-ng.vercel.app/sitemap.xml\n"
+
+
+@app.get("/sitemap.xml", include_in_schema=False, response_class=PlainTextResponse)
+def sitemap(db: Session = Depends(get_db)) -> str:
+    """Every public page, so a search engine finds the whole site."""
+    from .models import Case
+
+    paths = ["/", "/desk", "/guard", "/cards", "/sandbox", "/try"]
+    paths += [f"/disputes/{case_id}" for case_id in db.scalars(select(Case.case_id)).all()]
+    paths = sorted(set(paths))
+    body = "".join(
+        f"  <url><loc>https://cardwatch-ng.vercel.app{path}</loc></url>\n" for path in paths
+    )
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        f"{body}</urlset>\n"
+    )
