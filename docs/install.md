@@ -21,13 +21,23 @@ python -m app.setup --bank "Example Microfinance Bank" --email ops@example.ng
 ```
 
 `app.setup` creates the schema, then creates the bank and its first officer. It asks for the
-password and refuses a weak one. Run it once.
+password, and it refuses a weak one. Run it once.
+
+## Sign in
+
+Open the address and sign in with that officer's email and password. Every screen stays shut
+until someone signs in, and the sign out button sits in the top bar.
+
+A bank install is closed by itself: `APP_ENV=production` turns the sign in on. The public
+demo is the exception, and it says so with `PUBLIC_DEMO=1`.
 
 ## Run it
 
 ```
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4
 ```
+
+Every officer signs in with that address. The first officer makes the others.
 
 ## The two-week pilot, in shadow mode
 
@@ -36,16 +46,5 @@ export SHADOW_MODE=1
 ```
 
 In shadow mode the guard answers every charge and records what it would have refused, but it
-blocks nothing. The bank sees the count before it changes anything. When the count is agreed,
-remove the setting and the refusals begin.
-
-## What to watch
-
-- `/healthz` answers `{"status":"ok"}` when the process is up.
-- `/v1/decisions` lists every decision with its reason codes.
-- The number of `DECLINE` answers per day is the size of the problem the bank did not see.
-
-## Backup and restore
-
-The whole state is in PostgreSQL. `pg_dump cardwatch` is a complete backup; restore it into a
-fresh database and start the service against it. The service holds nothing else.
+blocks nothing. At the end of the pilot the decision log shows, charge by charge, what the
+bank would have stopped, and no customer was affected while it was decided.
