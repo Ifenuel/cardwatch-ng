@@ -21,7 +21,7 @@ The root is a static front page. The app is served on `/desk`, `/guard`, `/cards
 | Screens | Working. Desk, dispute, guard, cards and sandbox. Server rendered, no front end framework. |
 | API | Working. `/v1/authorise`, `/v1/cards`, `/v1/mandates`, `/v1/decisions`, `/v1/disputes`, `/v1/keys`. |
 | Sandbox keys | Working. A key is issued without sign up or email. |
-| Tests | 55 tests, all passing locally and in CI. |
+| Tests | 55 tests pass locally. CI runs the tests committed under `tests/`. |
 | Hosted database | SQLite in `/tmp`, rebuilt from `data/cases.csv` and `data/bank-redress.csv` on first request. Data does not survive a cold start. |
 | Postgres and Redis | Supported in `docker-compose.yml` and CI. Not used on the hosted demo. |
 
@@ -69,3 +69,27 @@ and approves cardholder-initiated ones. The asymmetry is deliberate:
 A missing counter is not evidence of fraud, but it removes the only check that would
 catch a repeat charge against the mandate cap, so the safe answer is decline. The
 trade-off is false declines during a counter outage. That cost is stated, not hidden.
+
+## The dispute clock
+
+`app/clock.py` measures three CBN deadlines per case: acknowledgement, resolution and
+refund. Each is reported as `met`, `late`, `overdue` or `open`, next to the deadline date
+and the days remaining. Nothing is inferred: a stage with no recorded date stays `open`.
+
+Case data comes from published sources, listed in `docs/sources.md`.
+
+## Sandbox
+
+`/sandbox` issues an API key in one request. No sign up, no email. Use it as a bearer
+token against `/v1/*`. Keys are stored hashed.
+
+## Docs
+
+`docs/problem.md`, `docs/design.md`, `docs/threat-model.md`, `docs/test-plan.md`,
+`docs/runbook.md`, `docs/demo-script.md` and `docs/sources.md`.
+
+## Limits
+
+- No card numbers are stored. Tokens and last four digits only.
+- The hosted demo reseeds on a cold start, so its writes are not durable.
+- Fraud rules are deterministic. There is no model and no score.
