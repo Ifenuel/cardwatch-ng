@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}{{ case.case_id }} | CardWatch NG{% endblock %}
+{% block content %}
+<section class="head">
+  <p class="eyebrow"><a href="/">Desk</a> / {{ case.case_id }}</p>
+  <h1>{{ case.bank }}</h1>
+  <p class="head-amount mono">{{ case.amount_ngn | naira }}</p>
+  <p class="lede">{{ case.counterparty_or_narration or "not stated" }}</p>
+  <p class="mono-note">{{ case.person or "Not named" }} / {{ case.publisher }} / {{ case.published | day }}</p>
+</section>
+
+<section class="statline">
+  <div class="stat">
+    <span class="stat-label">Refund due</span>
+    <span class="stat-value">{{ clock.refund_due | day }}</span>
+    <span class="stat-note">48 hours from the report</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">First review due</span>
+    <span class="stat-value">{{ clock.first_review_due | day }}</span>
+    <span class="stat-note">{{ clock.first_days }} working days</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">CBN escalation opened</span>
+    <span class="stat-value">{{ clock.escalation_opens | day }}</span>
+    <span class="stat-note">two weeks after the report</span>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <h2>Timeline</h2>
+    <span class="status {{ clock.overall }}">{{ clock.overall }}</span>
+  </div>
+  <ol class="timeline">
+    <li>
+      <span class="t-label">Charged</span>
+      <span class="t-date mono">{{ case.charged_date | day }}</span>
+      <span class="t-note">narration {{ case.counterparty_or_narration or "not stated" }}</span>
+    </li>
+    <li>
+      <span class="t-label">Reported</span>
+      <span class="t-date mono">{{ case.reported_date | day }}</span>
+      <span class="t-note">acknowledgement due {{ clock.ack_due | day }} (24 hours)</span>
+    </li>
+    <li class="{{ 'missed' if clock.ack_status == 'not_recorded' }}">
+      <span class="t-label">Acknowledged</span>
+      <span class="t-date mono">not stated</span>
+      <span class="t-note">no source states an acknowledgement date or tracking number</span>
+    </li>
+    <li class="{{ 'missed' if clock.refund_status in ['late', 'overdue'] }}">
+      <span class="t-label">Refund due</span>
+      <span class="t-date mono">{{ clock.refund_due | day }}</span>
+      <span class="t-note">{{ clock.refund_status }}</span>
+    </li>
+    <li class="{{ 'missed' if clock.refund_status in ['late', 'overdue'] }}">
+      <span class="t-label">Refunded</span>
+      <span class="t-date mono">{{ clock.refunded | day }}</span>
+      <span class="t-note">{{ case.days_to_refund if case.days_to_refund is not none else "not stated" }} days after the report / {{ case.refunded_ngn | naira }}</span>
+    </li>
+  </ol>
+</section>
+
+<section class="section split">
+  <div>
+    <h2>The record</h2>
+    <p class="body">{{ case.outcome or "not stated" }}</p>
+    {% if case.bank_stated_timeline %}
+    <p class="body">The bank told the customer: {{ case.bank_stated_timeline }}.</p>
+    {% endif %}
+    <p class="mono-note"><a href="{{ case.source_url }}" rel="noreferrer noopener">{{ case.publisher }} source</a> / confidence {{ case.confidence }}</p>
+  </div>
+  <div>
+    <h2>The letter</h2>
+    <p class="body">Escalation letter with the reference, the facts, the rule breached and every deadline.</p>
+    <p><a class="action" href="/v1/disputes/{{ case.case_id }}/letter">Open the letter</a></p>
+    {% if clock.breaches %}
+    <p class="mono-note">Breaches: {{ clock.breaches | join(", ") }}</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
