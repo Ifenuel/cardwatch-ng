@@ -5,6 +5,13 @@ import os
 import secrets
 
 
+def _default_database_url() -> str:
+    # On Vercel only /tmp is writable. The data is rebuilt from data/*.csv.
+    if os.environ.get("VERCEL"):
+        return "sqlite:////tmp/cardwatch.db"
+    return "sqlite:///./cardwatch.db"
+
+
 @dataclass(frozen=True)
 class Settings:
     database_url: str
@@ -27,7 +34,7 @@ def get_settings() -> Settings:
         secret_key = secrets.token_hex(32)
 
     return Settings(
-        database_url=os.environ.get("DATABASE_URL", "sqlite:///./cardwatch.db"),
+        database_url=os.environ.get("DATABASE_URL") or _default_database_url(),
         redis_url=os.environ.get("REDIS_URL", ""),
         secret_key=secret_key,
         app_env=app_env,

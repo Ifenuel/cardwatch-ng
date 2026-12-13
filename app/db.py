@@ -1,5 +1,5 @@
 """Database engine and session helpers."""
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from .config import get_settings
@@ -16,8 +16,16 @@ def get_engine():
         url = get_settings().database_url
         kwargs = {"future": True, "pool_pre_ping": True}
         if url.startswith("sqlite"):
-            kwargs["connect_args"] = {"check_same_thread": False}
+            kwargs["connect_args"] = {"check_same_thread": False, "timeout": 10}
         _engine = create_engine(url, **kwargs)
+        if url.startswith("sqlite"):
+            @event.listens_for(_engine, "connect")
+            def _sqlite_pragmas(connection, _record):
+                cursor = connection.cursor()
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA synchronous=NORMAL")
+                cursor.execute("PRAGMA busy_timeout=10000")
+                cursor.close()
     return _engine
 
 
