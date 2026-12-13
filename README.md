@@ -1,0 +1,71 @@
+# CardWatch NG
+
+A mandate-based authorisation guard and a CBN dispute clock for Nigerian card payments.
+
+A saved card charge needs a live mandate. A disputed charge has a deadline. CardWatch
+does both: it decides card authorisations with named reason codes, and it measures
+documented disputes against the CBN timelines.
+
+Live: https://cardwatch-ng-ifenuels-projects.vercel.app
+
+The root is a static front page. The app is served on `/desk`, `/guard`, `/cards`,
+`/sandbox` and `/dispute/{case_id}`.
+
+## Status
+
+| Area | State |
+| --- | --- |
+| Authorisation guard | Working. 11 reason codes, mandate registry, velocity counters, merchant block list, card freeze. |
+| Fail-closed behaviour | Working. Counter store unavailable means merchant charges are declined; cardholder charges still go through. |
+| CBN dispute clock | Working. 13 documented cases, deadline assessment for acknowledgement, resolution and refund. |
+| Screens | Working. Desk, dispute, guard, cards and sandbox. Server rendered, no front end framework. |
+| API | Working. `/v1/authorise`, `/v1/cards`, `/v1/mandates`, `/v1/decisions`, `/v1/disputes`, `/v1/keys`. |
+| Sandbox keys | Working. A key is issued without sign up or email. |
+| Tests | 55 tests, all passing locally and in CI. |
+| Hosted database | SQLite in `/tmp`, rebuilt from `data/cases.csv` and `data/bank-redress.csv` on first request. Data does not survive a cold start. |
+| Postgres and Redis | Supported in `docker-compose.yml` and CI. Not used on the hosted demo. |
+
+## Quick start
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+alembic upgrade head
+python -m app.seed
+uvicorn app.main:app --reload --port 3000
+```
+
+Open http://localhost:3000/desk. The API is under `/v1`.
+
+Environment variables are listed in `.env.example`. A local run needs only
+`SECRET_KEY`; `DATABASE_URL` defaults to SQLite and `REDIS_URL` defaults to an
+in-process counter store.
+
+## The guard
+
+A charge is declined, or approved, on facts, not on a score:
+
+- card exists and is not frozen (`CARD_NOT_FOUND`, `CARD_FROZEN`)
+- merchant is not blocked (`MERCHANT_BLOCKED`)
+- cardholder notice was sent before the first merchant charge (`NOTICE_NOT_SENT`)
+- a live mandate exists for the card and merchant (`NO_MANDATE`, `MANDATE_CANCELLED`, `MANDATE_EXPIRED`)
+- the amount is within the mandate cap (`AMOUNT_OVER_CAP`)
+- the count is within the mandate period limit (`FREQUENCY_EXCEEDED`)
+- the card is not being tested: six or more distinct cards at one merchant in ten minutes, each at or below 100 naira (`SUSPECTED_CARD_TESTING`)
+- cardholder charges stay under five per ten minutes (`VELOCITY_EXCEEDED`)
+
+Velocity applies to cardholder-initiated charges only. A merchant charge already has a
+mandate cap and a period limit, so a second counter would decline legitimate repeats.
+
+### Why it fails closed
+
+When the counter store cannot be reached the guard declines merchant-initiated charges
+and approves cardholder-initiated ones. The asymmetry is deliberate:
+
+- a missed merchant charge costs an apology and a retry;
+- a wrongly approved merchant charge is money moved without a live mandate, and the
+  cardholder has to dispute it.
+
+A missing counter is not evidence of fraud, but it removes the only check that would
+catch a repeat charge against the mandate cap, so the safe answer is decline. The
+trade-off is false declines during a counter outage. That cost is stated, not hidden.
