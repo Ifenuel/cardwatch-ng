@@ -36,8 +36,6 @@ jobs:
       SECRET_KEY: ci-only-value
       DATABASE_URL: postgresql+psycopg2://cardwatch:cardwatch_ci@localhost:5432/cardwatch
       REDIS_URL: redis://localhost:6379/0
-      DEMO_EMAIL: demo@cardwatch.ng
-      DEMO_PASSWORD: cardwatch-demo
 
     steps:
       - uses: actions/checkout@v4
@@ -53,7 +51,7 @@ jobs:
       - name: Run migrations
         run: alembic upgrade head
 
-      - name: Seed demo data
+      - name: Import the published data
         run: python -m app.seed
 
       - name: Run tests
