@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Guard | CardWatch NG{% endblock %}
+{% block content %}
+<section class="head">
+  <p class="eyebrow">Authorisation guard</p>
+  <h1>A merchant-initiated charge needs a live mandate.</h1>
+  <p class="lede">The guard reads the payment message, looks up the mandate registry and answers with a decision and reason codes. Cardholder initiated charges only need a live token.</p>
+</section>
+
+<section class="split">
+  <div>
+    <h2>Send a charge</h2>
+    <form class="form" method="post" action="/guard">
+      <label for="pan_token">Card token</label>
+      <select id="pan_token" name="pan_token">
+        {% for card in cards %}
+        <option value="{{ card.token }}" {{ "selected" if form.pan_token == card.token }}>{{ card.token }} (••{{ card.last4 }}, {{ card.status }})</option>
+        {% endfor %}
+      </select>
+
+      <label for="merchant_id">Merchant id</label>
+      <input id="merchant_id" name="merchant_id" value="{{ form.merchant_id }}" required>
+
+      <label for="amount">Amount in naira</label>
+      <input id="amount" name="amount" inputmode="decimal" value="{{ form.amount }}" required>
+
+      <label for="mit_indicator">Message type</label>
+      <select id="mit_indicator" name="mit_indicator">
+        <option value="MIT" {{ "selected" if form.mit_indicator == "MIT" }}>MIT, merchant initiated</option>
+        <option value="CIT" {{ "selected" if form.mit_indicator == "CIT" }}>CIT, cardholder initiated</option>
+      </select>
+
+      <label for="entry_mode">Entry mode</label>
+      <select id="entry_mode" name="entry_mode">
+        {% for mode in ["ecom", "chip", "contactless", "token", "nfc"] %}
+        <option value="{{ mode }}" {{ "selected" if form.entry_mode == mode }}>{{ mode }}</option>
+        {% endfor %}
+      </select>
+
+      <button class="action" type="submit">Send charge</button>
+    </form>
+
+    {% if result %}
+    <div class="result" role="status">
+      {% if result.error %}
+      <p class="status overdue">{{ result.error }}</p>
+      {% else %}
+      <p class="eyebrow">Decision</p>
+      <p class="decision {{ 'approve' if result.decision == 'APPROVE' else 'decline' }}">{{ result.decision }}</p>
+      <p class="mono-note">{{ result.amount }} at {{ result.merchant_id }} / {{ result.latency_ms }} ms</p>
+      {% if result.reason_codes %}
+      <p class="codes">{% for code in result.reason_codes %}<span class="code">{{ code }}</span>{% endfor %}</p>
+      {% endif %}
+      <p class="mono-note">Mandate {{ result.mandate_id if result.mandate_id else "none" }}{% if result.note %} / {{ result.note }}{% endif %}</p>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  <div>
+    <h2>Mandates</h2>
+    <div class="records compact">
+      {% for mandate in mandates %}
+      <div class="rec static">
+        <div class="rec-head">
+          <span class="rec-title">{{ mandate.merchant_name }} <span class="muted">{{ mandate.merchant_id }}</span></span>
+          <span class="rec-amount mono">{{ mandate.max_amount | naira_kobo }}</span>
+        </div>
+        <div class="rec-meta">
+          <span>{{ mandate.card_token }}</span>
+          <span>{{ mandate.period }}, {{ mandate.max_count_per_period }} per period</span>
+          <span>expires {{ mandate.expires_at | dt }}</span>
+        </div>
+        <div class="rec-foot">
+          <span class="status {{ mandate.status }}">{{ mandate.status }}</span>
+          {% if mandate.status == "active" %}
+          <form method="post" action="/guard/mandates/{{ mandate.id }}/cancel">
+            <button class="linkbtn" type="submit">Cancel mandate</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <h2 class="space-top">Create a mandate</h2>
+    <form class="form" method="post" action="/guard/mandates">
+      <label for="card_token">Card token</label>
+      <select id="card_token" name="card_token">
+        {% for card in cards %}<option value="{{ card.token }}">{{ card.token }} (••{{ card.last4 }})</option>{% endfor %}
+      </select>
+      <label for="merchant_name">Merchant name</label>
+      <input id="merchant_name" name="merchant_name" value="Netflix NG" required>
+      <label for="merchant">Merchant id</label>
+      <input id="merchant" name="merchant_id" value="MRCH-NETFLIX" required>
+      <label for="cap">Cap in naira</label>
+      <input id="cap" name="max_amount" value="5000" inputmode="decimal" required>
+      <label for="period">Period</label>
+      <select id="period" name="period">
+        <option value="monthly">monthly</option>
+        <option value="weekly">weekly</option>
+        <option value="daily">daily</option>
+        <option value="yearly">yearly</option>
+      </select>
+      <label for="count">Charges allowed per period</label>
+      <input id="count" name="max_count_per_period" value="2" inputmode="numeric">
+      <button class="action" type="submit">Create mandate</button>
+    </form>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <h2>Recent decisions</h2>
+    <span class="mono-note">stored in decision_log</span>
+  </div>
+  <div class="records compact">
+    {% for row in decisions %}
+    <div class="rec static">
+      <div class="rec-head">
+        <span class="rec-title">{{ row.decision }} <span class="muted">{{ row.pan_token }}</span></span>
+        <span class="rec-amount mono">{{ row.amount | naira_kobo }}</span>
+      </div>
+      <div class="rec-meta">
+        <span>{{ row.merchant_id }}</span>
+        <span>{{ row.mit_indicator }}</span>
+        <span>{{ row.reason_codes | join(", ") if row.reason_codes else "no reason codes" }}</span>
+      </div>
+      <div class="rec-foot">
+        <span class="mono-note">{{ row.created_at | dt }}</span>
+        <span class="mono-note">{{ "%.3f"|format(row.latency_ms) }} ms / {{ row.source }}</span>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}
