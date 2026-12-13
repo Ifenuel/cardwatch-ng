@@ -5,6 +5,13 @@ import os
 import secrets
 
 
+def _normalise_database_url(url: str) -> str:
+    # Hosts hand out postgres://, which SQLAlchemy 2 no longer accepts.
+    if url.startswith("postgres://"):
+        return "postgresql://" + url[len("postgres://"):]
+    return url
+
+
 def _default_redis_url() -> str:
     # No Redis configured means the counters live in this process. On a
     # single instance that is correct. A Redis URL that is configured but
@@ -41,7 +48,7 @@ def get_settings() -> Settings:
         secret_key = secrets.token_hex(32)
 
     return Settings(
-        database_url=os.environ.get("DATABASE_URL") or _default_database_url(),
+        database_url=_normalise_database_url(os.environ.get("DATABASE_URL") or "") or _default_database_url(),
         redis_url=(os.environ.get("REDIS_URL") or "").strip() or _default_redis_url(),
         secret_key=secret_key,
         app_env=app_env,
