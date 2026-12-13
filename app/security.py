@@ -36,6 +36,27 @@ def read_cookie(value: str | None) -> str | None:
     return token
 
 
+PASSWORD_ROUNDS = 200_000
+
+
+def hash_password(password: str) -> str:
+    """A slow hash with its own salt, so a stolen table does not give up passwords."""
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), PASSWORD_ROUNDS)
+    return f"pbkdf2_sha256${PASSWORD_ROUNDS}${salt}${digest.hex()}"
+
+
+def check_password(password: str, stored: str) -> bool:
+    try:
+        scheme, rounds, salt, digest = stored.split("$")
+        if scheme != "pbkdf2_sha256":
+            return False
+        candidate = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), int(rounds))
+        return hmac.compare_digest(candidate.hex(), digest)
+    except (ValueError, TypeError):
+        return False
+
+
 def hash_value(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 

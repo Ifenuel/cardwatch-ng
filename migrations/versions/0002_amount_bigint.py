@@ -13,8 +13,11 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.alter_column("mandate", "max_amount", type_=sa.BigInteger(), existing_nullable=False)
-    op.alter_column("decision_log", "amount", type_=sa.BigInteger(), existing_nullable=False)
+    # batch mode rebuilds the table where the database cannot change a type in place
+    with op.batch_alter_table("mandate") as batch:
+        batch.alter_column("max_amount", type_=sa.BigInteger(), existing_nullable=False)
+    with op.batch_alter_table("decision_log") as batch:
+        batch.alter_column("amount", type_=sa.BigInteger(), existing_nullable=False)
 
 
 def downgrade() -> None:

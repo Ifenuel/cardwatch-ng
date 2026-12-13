@@ -71,6 +71,31 @@ class DecisionLog(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
 
 
+class Bank(Base):
+    """One bank or microfinance bank that runs its own install of this service."""
+
+    __tablename__ = "bank"
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String(120), nullable=False, unique=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class BankUser(Base):
+    """An officer of one bank. The first one is made by the setup command."""
+
+    __tablename__ = "bank_user"
+
+    id = Column(Integer, primary_key=True)
+    bank_id = Column(Integer, ForeignKey("bank.id"), nullable=False, index=True)
+    email = Column(String(160), nullable=False, unique=True, index=True)
+    password_hash = Column(String(255), nullable=False)
+    role = Column(String(16), nullable=False, default="admin")
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    last_login_at = Column(DateTime(timezone=True), nullable=True)
+    disabled = Column(Boolean, nullable=False, default=False)
+
+
 class ApiKey(Base):
     __tablename__ = "api_key"
 
