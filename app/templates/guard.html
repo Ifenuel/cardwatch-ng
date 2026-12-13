@@ -12,7 +12,8 @@
   "CARD_NOT_FOUND": "No card exists for this token. The token is wrong or the card was never registered.",
   "NOTICE_NOT_SENT": "The issuer did not send the cardholder notice before the first merchant charge.",
   "SUSPECTED_CARD_TESTING": "Six or more different cards hit this merchant in ten minutes, each at or below 100 naira. That is card testing.",
-  "VELOCITY_EXCEEDED": "Too many attempts on this card in ten minutes, or the counter store is down and the charge is merchant initiated."
+  "VELOCITY_EXCEEDED": "Too many attempts on this card in ten minutes, or the counter store is down and the charge is merchant initiated.",
+  "AMOUNT_OVER_LIMIT": "The amount is above the largest charge this service accepts. That limit is 1,000,000 naira."
 } %}
 {% set scenes = [
   {"title": "Card tap, 2,500", "note": "Live mandate, inside the cap", "token": "tok_sandbox_4242", "merchant": "MRCH-STREAM", "amount": "2500", "mit": "CIT", "entry": "contactless", "expect": "APPROVE"},
