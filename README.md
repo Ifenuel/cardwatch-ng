@@ -29,7 +29,7 @@ The API is under `/v1` on the same host. Light and dark are both supported.
 | Screens | Working. Desk, dispute, guard, cards and sandbox. Server rendered, no front end framework. |
 | API | Working. `/v1/authorise`, `/v1/cards`, `/v1/mandates`, `/v1/decisions`, `/v1/disputes`, `/v1/keys`. |
 | Sandbox keys | Working. A key is issued without sign up or email. |
-| Tests | 63 tests pass locally. CI runs the same suite on Postgres and Redis. |
+| Tests | 74 tests pass locally. CI runs the same suite on Postgres and Redis. |
 | Hosted database | Postgres. The schema comes from the migration and the rows from `data/cases.csv` and `data/bank-redress.csv`. A freeze or a new mandate survives a restart. |
 | Postgres and Redis | Postgres runs the hosted demo and CI. Redis is supported in `docker-compose.yml` and CI; the hosted demo keeps its counters in the process. |
 
@@ -96,6 +96,23 @@ token against `/v1/*`. Keys are stored hashed.
 
 `docs/problem.md`, `docs/design.md`, `docs/threat-model.md`, `docs/test-plan.md`,
 `docs/runbook.md`, `docs/demo-script.md` and `docs/sources.md`.
+
+## Page sizes
+
+Every list has a hard cap, so a page stays the same size when the database is large.
+Each list endpoint takes `limit` and `offset` and returns the total, so a client can page.
+
+| List | Cap | Default |
+| --- | --- | --- |
+| `/v1/cards` | 200 | 50 |
+| `/v1/mandates` | 200 | 50 |
+| `/v1/decisions` | 200 | 50 |
+| `/v1/disputes` | 200 | 50 |
+| `/cards` page | 24 cards, 8 mandates per card | page 1 |
+| `/guard` page | 200 cards, 20 mandates, 8 decisions | - |
+
+A `limit` above the cap or below 1 is refused with `422`, not silently clamped. The screens
+say how many records are held, so a short list is never mistaken for the whole list.
 
 ## Limits
 
