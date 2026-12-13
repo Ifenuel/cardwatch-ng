@@ -3,15 +3,17 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import anyio.to_thread
+from urllib.parse import parse_qs
+
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 
-from . import api, screens, visitor
+from . import api, csrf, screens, visitor
 from .db import get_db
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -39,6 +41,7 @@ app = FastAPI(
 
 app.include_router(api.router)
 app.include_router(screens.router)
+app.include_router(screens.auth_router)
 app.include_router(visitor.router)
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 
@@ -75,15 +78,7 @@ SECURITY_HEADERS = {
     "permissions-policy": "geolocation=(), camera=(), microphone=(), payment=()",
     "cross-origin-opener-policy": "same-origin",
     "content-security-policy": (
-        "default-src 'self'; "
-        "script-src 'self' 'unsafe-inline'; "
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-        "font-src https://fonts.gstatic.com; "
-        "img-src 'self' data:; "
-        "connect-src 'self'; "
-        "frame-ancestors 'none'; "
-        "base-uri 'self'; "
-        "form-action 'self'"
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     ),
 }
 
@@ -91,9 +86,31 @@ SECURITY_HEADERS = {
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
     """Every answer carries the same protective headers, and the API speaks to this site only."""
+    request.state.officer_email = ""
+    request.state.bank_id = None
+    if request.method == "POST" and request.headers.get("content-type", "").startswith(
+        "application/x-www-form-urlencoded"
+    ):
+        body = await request.body()
+
+        async def replay():
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        request = Request(request.scope, receive=replay)
+        given = (parse_qs(body.decode("utf-8", "replace")).get("csrf_token") or [""])[0]
+        if not csrf.is_valid(request, given):
+            return HTMLResponse(
+                "<h1>This form cannot be used</h1><p>Open the page again and send it from there.</p>",
+                status_code=403,
+            )
     response = await call_next(request)
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
+    if request.method == "POST":
+        said = request.headers.get("origin") or request.headers.get("referer") or ""
+        host = request.headers.get("host", "")
+        if said and said.split("//")[-1].split("/")[0] != host:
+            return JSONResponse(status_code=403, content={"detail": "This form came from another site."})
     origin = request.headers.get("origin")
     if origin:
         host = request.headers.get("host", "")
@@ -103,6 +120,12 @@ async def add_security_headers(request: Request, call_next):
             if "access-control-allow-origin" in response.headers:
                 del response.headers["access-control-allow-origin"]
     return response
+
+
+@app.exception_handler(screens.SignInRequired)
+def ask_for_sign_in(_request: Request, _exc: Exception):
+    """A bank screen sends a stranger to the sign-in page."""
+    return RedirectResponse("/login", status_code=303)
 
 
 @app.get("/healthz", include_in_schema=False)
