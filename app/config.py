@@ -1,0 +1,42 @@
+"""Settings read from the environment. No secrets live in the code."""
+from dataclasses import dataclass
+from functools import lru_cache
+import os
+import secrets
+
+
+@dataclass(frozen=True)
+class Settings:
+    database_url: str
+    redis_url: str
+    secret_key: str
+    app_env: str
+    demo_email: str
+    demo_password: str
+    session_hours: int
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    app_env = os.environ.get("APP_ENV", "development")
+    secret_key = os.environ.get("SECRET_KEY", "")
+    if not secret_key:
+        if app_env == "production":
+            raise RuntimeError("SECRET_KEY must be set in production")
+        # A random key per process is fine for local work: sessions simply end on restart.
+        secret_key = secrets.token_hex(32)
+
+    return Settings(
+        database_url=os.environ.get("DATABASE_URL", "sqlite:///./cardwatch.db"),
+        redis_url=os.environ.get("REDIS_URL", ""),
+        secret_key=secret_key,
+        app_env=app_env,
+        demo_email=os.environ.get("DEMO_EMAIL", "demo@cardwatch.ng"),
+        demo_password=os.environ.get("DEMO_PASSWORD", "cardwatch-demo"),
+        session_hours=int(os.environ.get("SESSION_HOURS", "12")),
+    )
+
+
+def reset_settings_cache() -> None:
+    """Tests build settings again after they change the environment."""
+    get_settings.cache_clear()
