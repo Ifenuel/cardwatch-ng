@@ -35,6 +35,8 @@ class Settings:
     demo_email: str
     demo_password: str
     session_hours: int
+    shadow_mode: bool
+    public_demo: bool
 
 
 @lru_cache(maxsize=1)
@@ -55,6 +57,12 @@ def get_settings() -> Settings:
         demo_email=os.environ.get("DEMO_EMAIL", "demo@cardwatch.ng"),
         demo_password=os.environ.get("DEMO_PASSWORD", "cardwatch-demo"),
         session_hours=int(os.environ.get("SESSION_HOURS", "12")),
+        shadow_mode=(os.environ.get("SHADOW_MODE", "").strip().lower() in {"1", "true", "yes", "on"}),
+        # A bank install asks officers to sign in. The public demo does not.
+        public_demo=(
+            os.environ.get("PUBLIC_DEMO", "").strip().lower() in {"1", "true", "yes", "on"}
+            or (app_env != "production" and os.environ.get("PUBLIC_DEMO", "").strip().lower() not in {"0", "false", "no"})
+        ),
     )
 
 

@@ -1,4 +1,4 @@
-"""Anonymous sessions and sandbox API keys. No sign up, no email."""
+"""Sessions of officers, signed cookies and sandbox API keys."""
 from __future__ import annotations
 
 import hashlib
@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .models import ApiKey, LoginSession
+from .models import ApiKey, BankUser, LoginSession
 from .timeutil import as_utc, utcnow
 
 COOKIE_NAME = "cw_session"
@@ -61,12 +61,13 @@ def hash_value(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def start_session(db: Session) -> str:
+def start_session(db: Session, user_id: int | None = None) -> str:
     token = secrets.token_urlsafe(32)
     now = utcnow()
     db.add(
         LoginSession(
             token_hash=hash_value(token),
+            user_id=user_id,
             created_at=now,
             expires_at=now + timedelta(hours=get_settings().session_hours),
         )
@@ -89,10 +90,37 @@ def session_is_valid(db: Session, cookie_value: str | None) -> bool:
     return True
 
 
-def create_api_key(db: Session, label: str) -> str:
+def session_user(db: Session, cookie_value: str | None) -> BankUser | None:
+    """The officer who owns this session, or None for a visitor."""
+    token = read_cookie(cookie_value)
+    if not token:
+        return None
+    row = db.scalar(select(LoginSession).where(LoginSession.token_hash == hash_value(token)))
+    if row is None or row.user_id is None:
+        return None
+    if as_utc(row.expires_at) < utcnow():
+        return None
+    user = db.get(BankUser, row.user_id)
+    if user is None or user.disabled:
+        return None
+    return user
+
+
+def end_session(db: Session, cookie_value: str | None) -> None:
+    token = read_cookie(cookie_value)
+    if not token:
+        return
+    row = db.scalar(select(LoginSession).where(LoginSession.token_hash == hash_value(token)))
+    if row is not None:
+        db.delete(row)
+        db.commit()
+
+
+def create_api_key(db: Session, label: str, bank_id: int | None = None) -> str:
     plain = KEY_PREFIX + secrets.token_urlsafe(KEY_CHARS).replace("-", "").replace("_", "")[:KEY_CHARS]
     db.add(
         ApiKey(
+            bank_id=bank_id,
             key_hash=hash_value(plain),
             prefix=plain[:12],
             label=(label or "sandbox")[:80],
