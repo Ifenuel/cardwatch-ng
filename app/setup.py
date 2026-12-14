@@ -106,8 +106,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Nothing was created. {error}", file=sys.stderr)
             return 2
 
+    from .data import load_all
+
+    with factory() as session:
+        stats, cases = load_all(session)
+
     print(f"Bank created: {bank.name} (number {bank.id})")
     print(f"First officer: {user.email} as {user.role}")
+    print(f"Reference data loaded: {stats} complaint rows and {cases} dispute cases")
     print("Sign in on the address this service runs on. No other machine was told.")
     get_engine().dispose()
     return 0

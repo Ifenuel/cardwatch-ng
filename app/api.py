@@ -340,6 +340,33 @@ def list_disputes(
     return {"disputes": payload}
 
 
+@router.get("/disputes/{case_id}")
+def get_dispute(
+    case_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    x_api_key: str | None = Header(default=None),
+):
+    caller(request, x_api_key, db)
+    case = db.scalar(select(Case).where(Case.case_id == case_id))
+    if case is None:
+        raise HTTPException(status_code=404, detail="dispute not found")
+    clock = assess(case)
+    return {
+        "case_id": case.case_id,
+        "bank": case.bank,
+        "amount_ngn": float(case.amount_ngn) if case.amount_ngn is not None else None,
+        "reported": clock.reported.isoformat() if clock.reported else None,
+        "refund_due": clock.refund_due.isoformat() if clock.refund_due else None,
+        "first_review_due": clock.first_review_due.isoformat() if clock.first_review_due else None,
+        "escalation_opens": clock.escalation_opens.isoformat() if clock.escalation_opens else None,
+        "status": clock.overall,
+        "route": clock.route,
+        "route_label": clock.route_label,
+        "breaches": clock.breaches,
+    }
+
+
 @router.get("/disputes/{case_id}/letter", response_class=PlainTextResponse)
 def dispute_letter(case_id: str, request: Request, db: Session = Depends(get_db), x_api_key: str | None = Header(default=None)):
     caller(request, x_api_key, db)
