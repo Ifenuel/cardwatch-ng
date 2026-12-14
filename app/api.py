@@ -13,6 +13,7 @@ from . import guard
 from .clock import assess
 from .db import get_db
 from .letters import build_letter
+from .consent import default_wording, fingerprint
 from .models import ApiKey, CardToken, Case, DecisionLog, Mandate, MerchantBlock
 from .security import (
     COOKIE_NAME,
@@ -37,6 +38,7 @@ class AuthoriseIn(BaseModel):
     currency: str = "NGN"
     entry_mode: str = "ecom"
     mit_indicator: str = "CIT"
+    three_ds: str | None = None
     network_transaction_id: str | None = None
 
 
@@ -49,6 +51,7 @@ class MandateIn(BaseModel):
     max_count_per_period: int = Field(gt=0, default=1)
     expires_at: datetime
     notice_sent_at: datetime | None = None
+    terms_text: str | None = None
 
 
 class BlockIn(BaseModel):
@@ -100,6 +103,7 @@ def authorise(payload: AuthoriseIn, request: Request, db: Session = Depends(get_
         currency=payload.currency,
         entry_mode=payload.entry_mode,
         mit_indicator=payload.mit_indicator,
+        three_ds=payload.three_ds,
         network_transaction_id=payload.network_transaction_id,
     )
     decision = guard.authorise(db, charge, source="lab" if source == "api_key" else "screen")
@@ -122,9 +126,15 @@ def list_cards(
     x_api_key: str | None = Header(default=None),
 ):
     caller(request, x_api_key, db)
-    total = db.scalar(select(func.count()).select_from(CardToken)) or 0
+    total = db.scalar(
+        select(func.count()).select_from(CardToken).where(~CardToken.token.startswith("tok_visit_"))
+    ) or 0
     cards = db.scalars(
-        select(CardToken).order_by(CardToken.id).offset(offset).limit(limit)
+        select(CardToken)
+        .where(~CardToken.token.startswith("tok_visit_"))
+        .order_by(CardToken.id)
+        .offset(offset)
+        .limit(limit)
     ).all()
     result = []
     for card in cards:
@@ -175,7 +185,14 @@ def create_mandate(payload: MandateIn, request: Request, db: Session = Depends(g
         raise HTTPException(status_code=422, detail="period must be daily, weekly, monthly or yearly")
     if card.status != "active":
         raise HTTPException(status_code=409, detail="card is not active")
+    wording = (payload.terms_text or default_wording(
+        payload.merchant_name, payload.merchant_id, payload.max_amount, payload.period, payload.max_count_per_period
+    ))
     mandate = Mandate(
+        terms_text=wording,
+        terms_hash=fingerprint(wording),
+        agreed_at=utcnow(),
+        agreed_channel="api",
         card_token=payload.card_token,
         merchant_id=payload.merchant_id,
         merchant_name=payload.merchant_name,

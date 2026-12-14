@@ -43,7 +43,11 @@ def new_mandate(db, **overrides):
         max_count_per_period=5,
         expires_at=utcnow() + timedelta(days=30),
         status="active",
-        notice_sent_at=utcnow(),
+        notice_sent_at=utcnow() - timedelta(hours=30),
+        terms_text="I agree that Stream NG may charge my card up to NGN 5,000 monthly, once.",
+        terms_hash="a" * 64,
+        agreed_at=utcnow() - timedelta(days=1),
+        agreed_channel="online",
     )
     values.update(overrides)
     mandate = Mandate(**values)
@@ -131,8 +135,15 @@ def test_frequency_is_enforced(db, card):
 
 
 def test_token_velocity_is_declined(db, card):
+    """A real card token, not a sandbox one, trips the limit on the sixth try."""
+    from app.models import CardToken
+
+    db.add(CardToken(token="tok_bank_velocity", last4="7788", status="active"))
+    db.commit()
     for index in range(6):
-        last = guard.authorise(db, charge(stan=f"{index:06d}", mit_indicator="CIT"))
+        last = guard.authorise(
+            db, charge(stan=f"{index:06d}", mit_indicator="CIT", pan_token="tok_bank_velocity")
+        )
     assert last.decision == "DECLINE"
     assert guard.VELOCITY_EXCEEDED in last.reason_codes
 
@@ -176,3 +187,28 @@ def test_fail_closed_when_the_counter_store_is_unavailable(db, card, monkeypatch
     assert merchant_charge.reason_codes == [guard.VELOCITY_EXCEEDED]
     assert cardholder_charge.decision == "APPROVE"
     assert "counter store unavailable" in (cardholder_charge.note or "")
+
+
+def test_a_mandate_without_the_wording_is_refused(db, card):
+    """No record of the words the cardholder agreed to means no charge."""
+    new_mandate(db, terms_hash=None, terms_text=None)
+    answer = guard.authorise(db, charge(merchant_id="MRCH-MANDATE"))
+    assert answer.decision == "DECLINE"
+    assert "NO_CONSENT_RECORD" in answer.reason_codes
+
+
+def test_a_failed_check_with_the_bank_is_declined(db, card):
+    answer = guard.authorise(db, charge(three_ds="N"))
+    assert answer.decision == "DECLINE"
+    assert "AUTH_FAILED" in answer.reason_codes
+
+
+def test_a_card_never_checked_with_the_bank_is_declined(db, card):
+    answer = guard.authorise(db, charge(three_ds="U"))
+    assert answer.decision == "DECLINE"
+    assert "AUTH_NOT_ATTEMPTED" in answer.reason_codes
+
+
+def test_a_passed_check_with_the_bank_is_allowed(db, card):
+    answer = guard.authorise(db, charge(three_ds="Y"))
+    assert answer.decision == "APPROVE"

@@ -15,6 +15,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .consent import default_wording, fingerprint
 from .models import Case, ComplaintStat
 from .timeutil import utcnow
 
@@ -146,7 +147,7 @@ BLOCKED_MERCHANT = ("MRCH-BLOCKED", "Blocked Merchant", "sandbox: this merchant 
 
 SANDBOX_MANDATES = [
     # card, merchant, name, cap in kobo, period, count, days to expiry, status, notice sent
-    ("tok_sandbox_4242", "MRCH-STREAM", "Stream NG", 500_000, "monthly", 3, 365, "active", True),
+    ("tok_sandbox_4242", "MRCH-STREAM", "Stream NG", 500_000, "monthly", 12, 365, "active", True),
     ("tok_sandbox_3310", "MRCH-STREAM", "Stream NG", 200_000, "monthly", 2, 365, "active", True),
     ("tok_sandbox_7312", "MRCH-STREAM", "Stream NG", 300_000, "monthly", 2, -30, "active", True),
     ("tok_sandbox_5501", "MRCH-STREAM", "Stream NG", 300_000, "monthly", 2, 365, "cancelled", True),
@@ -202,6 +203,11 @@ def ensure_sandbox(db: Session) -> None:
                 status=status,
                 notice_sent_at=now if notice else None,
                 cancelled_at=now if status == "cancelled" else None,
+                # The demo keeps the wording a cardholder would have seen.
+                terms_text=default_wording(name, mid, cap, period, count) if notice else None,
+                terms_hash=fingerprint(default_wording(name, mid, cap, period, count)) if notice else None,
+                agreed_at=now if notice else None,
+                agreed_channel="online" if notice else None,
             )
         )
 
@@ -215,3 +221,28 @@ if __name__ == "__main__":
         stats, cases = load_all(session)
         ensure_sandbox(session)
         print(f"imported {stats} complaint rows and {cases} cases")
+
+
+def reset_sandbox(db: Session) -> int:
+    """Put every demo card and agreement back to its first state.
+
+    A visitor can press buttons on the public demo, so the demo can be left in
+    any state. This clears what they did and loads the sandbox rows again.
+    """
+    from .models import CardToken, DecisionLog, Mandate
+
+    tokens = [token for token, _, _ in SANDBOX_CARDS]
+    # the decision log points at a mandate, so it goes first or the database refuses
+    for row in db.scalars(select(DecisionLog).where(DecisionLog.pan_token.in_(tokens))).all():
+        db.delete(row)
+    db.flush()
+    removed = 0
+    for row in db.scalars(select(Mandate).where(Mandate.card_token.in_(tokens))).all():
+        db.delete(row)
+        removed += 1
+    # each card goes back to the state it is defined with, frozen or expired included
+    for token, _last4, status in SANDBOX_CARDS:
+        db.query(CardToken).filter(CardToken.token == token).update({"status": status}, synchronize_session=False)
+    db.commit()
+    ensure_sandbox(db)
+    return removed

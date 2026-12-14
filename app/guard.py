@@ -33,6 +33,10 @@ MERCHANT_BLOCKED = "MERCHANT_BLOCKED"
 CARD_FROZEN = "CARD_FROZEN"
 CARD_NOT_FOUND = "CARD_NOT_FOUND"
 NOTICE_NOT_SENT = "NOTICE_NOT_SENT"
+NOTICE_TOO_LATE = "NOTICE_TOO_LATE"
+NO_CONSENT_RECORD = "NO_CONSENT_RECORD"
+AUTH_FAILED = "AUTH_FAILED"
+AUTH_NOT_ATTEMPTED = "AUTH_NOT_ATTEMPTED"
 SUSPECTED_CARD_TESTING = "SUSPECTED_CARD_TESTING"
 VELOCITY_EXCEEDED = "VELOCITY_EXCEEDED"
 
@@ -47,6 +51,10 @@ REASON_CODES = [
     CARD_FROZEN,
     CARD_NOT_FOUND,
     NOTICE_NOT_SENT,
+    NOTICE_TOO_LATE,
+    NO_CONSENT_RECORD,
+    AUTH_FAILED,
+    AUTH_NOT_ATTEMPTED,
     SUSPECTED_CARD_TESTING,
     VELOCITY_EXCEEDED,
 ]
@@ -75,6 +83,8 @@ class Charge:
     entry_mode: str
     mit_indicator: str
     network_transaction_id: str | None = None
+    # What the issuer's 3-D Secure step said, when the message carries it.
+    three_ds: str | None = None
 
 
 @dataclass
@@ -106,6 +116,20 @@ def _mandate_failure(db: Session, mandate: Mandate, charge: Charge, now: datetim
         return MANDATE_CANCELLED
     if mandate.notice_sent_at is None:
         return NOTICE_NOT_SENT
+    if mandate.terms_hash is None:
+        # No record of the words the cardholder agreed to.
+        return NO_CONSENT_RECORD
+    # A repeat charge needs a notice sent at least 24 hours before it.
+    prior = db.scalar(
+        select(func.count(DecisionLog.id)).where(
+            DecisionLog.matched_mandate_id == mandate.id,
+            DecisionLog.decision == "APPROVE",
+        )
+    ) or 0
+    if prior:
+        noticed = as_utc(mandate.notice_sent_at)
+        if (now - noticed) < timedelta(hours=24):
+            return NOTICE_TOO_LATE
     if charge.amount > mandate.max_amount:
         return AMOUNT_OVER_CAP
     window = PERIOD_DAYS.get(mandate.period, 30)
@@ -158,6 +182,21 @@ def authorise(db: Session, charge: Charge, source: str = "api") -> Decision:
             source=source,
             created_at=now,
         )
+        from .audit import digest, last_hash
+
+        record.prev_hash = last_hash(db, bank_id)
+        record.entry_hash = digest(
+            record.prev_hash,
+            [
+                record.mti,
+                record.stan,
+                record.pan_token,
+                record.merchant_id,
+                record.amount,
+                record.decision,
+                ",".join(record.reason_codes or []),
+            ],
+        )
         db.add(record)
         db.commit()
         db.refresh(record)
@@ -169,6 +208,15 @@ def authorise(db: Session, charge: Charge, source: str = "api") -> Decision:
             decision_id=record.id,
             note=note,
         )
+
+    # The issuer's own check comes first: a failed step up is a decline here too.
+    step_up = (charge.three_ds or "").strip().upper()
+    if step_up == "N":
+        reasons.append(AUTH_FAILED)
+        return finish()
+    if step_up == "U":
+        reasons.append(AUTH_NOT_ATTEMPTED)
+        return finish()
 
     if charge.amount > MAX_AMOUNT_KOBO:
         reasons.append(AMOUNT_OVER_LIMIT)

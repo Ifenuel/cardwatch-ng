@@ -48,6 +48,11 @@ class Mandate(Base):
     expires_at = Column(DateTime(timezone=True), nullable=False)
     status = Column(String(16), nullable=False, default="active")
     notice_sent_at = Column(DateTime(timezone=True), nullable=True)
+    # The exact words the cardholder agreed to, kept word for word.
+    terms_text = Column(Text, nullable=True)
+    terms_hash = Column(String(64), nullable=True, index=True)
+    agreed_at = Column(DateTime(timezone=True), nullable=True)
+    agreed_channel = Column(String(32), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     cancelled_at = Column(DateTime(timezone=True), nullable=True)
 
@@ -71,6 +76,9 @@ class DecisionLog(Base):
     matched_mandate_id = Column(Integer, ForeignKey("mandate.id"), nullable=True)
     latency_ms = Column(Numeric(10, 3), nullable=False)
     source = Column(String(16), nullable=False, default="api")
+    # A chain over every decision, so an edited row can be proven later.
+    prev_hash = Column(String(64), nullable=True)
+    entry_hash = Column(String(64), nullable=True, index=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
 
 
@@ -166,7 +174,7 @@ class MerchantBlock(Base):
 
 
 class LoginSession(Base):
-    """A browser session. Empty until an officer signs in."""
+    """Anonymous browser session. Issued on first screen visit, no sign up."""
 
     __tablename__ = "sessions"
 
