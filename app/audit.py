@@ -28,8 +28,16 @@ def last_hash(db, bank_id: int | None) -> str:
     return value or GENESIS
 
 
-def verify(db, bank_id: int | None = None) -> tuple[bool, int]:
-    """Walk the chain and count the rows. A single broken link fails the walk."""
+def row_digest(row) -> str:
+    """The hash of one decision, given the hash before it."""
+    return digest(
+        row.prev_hash if row.prev_hash is not None else GENESIS,
+        [row.mti, row.stan, row.pan_token, row.merchant_id, row.amount, row.decision, ",".join(row.reason_codes or [])],
+    )
+
+
+def walk(db, bank_id: int | None = None) -> tuple[bool, int, int | None]:
+    """Walk the chain. Returns in order: intact, rows walked, the row that breaks it."""
     from .models import DecisionLog
 
     statement = select(DecisionLog).where(DecisionLog.entry_hash.is_not(None))
@@ -37,12 +45,33 @@ def verify(db, bank_id: int | None = None) -> tuple[bool, int]:
         statement = statement.where(DecisionLog.bank_id == bank_id)
     rows = db.scalars(statement.order_by(DecisionLog.id)).all()
     previous = GENESIS
+    walked = 0
     for row in rows:
-        expected = digest(
-            previous,
-            [row.mti, row.stan, row.pan_token, row.merchant_id, row.amount, row.decision, ",".join(row.reason_codes or [])],
-        )
-        if row.entry_hash != expected or (row.prev_hash or GENESIS) != previous:
-            return False, len(rows)
+        if row.entry_hash != row_digest(row) or (row.prev_hash or GENESIS) != previous:
+            return False, walked, row.id
         previous = row.entry_hash
-    return True, len(rows)
+        walked += 1
+    return True, walked, None
+
+
+def verify(db, bank_id: int | None = None) -> tuple[bool, int]:
+    """Walk the chain and count the rows. A single broken link fails the walk."""
+    ok, walked, _broken = walk(db, bank_id)
+    return ok, walked
+
+
+def reseal(db, bank_id: int | None = None) -> int:
+    """Sign the log again, in order. Only for a log whose rows were removed on purpose."""
+    from .models import DecisionLog
+
+    statement = select(DecisionLog).order_by(DecisionLog.id)
+    if bank_id is not None:
+        statement = statement.where(DecisionLog.bank_id == bank_id)
+    rows = db.scalars(statement).all()
+    previous = GENESIS
+    for row in rows:
+        row.prev_hash = previous
+        row.entry_hash = row_digest(row)
+        previous = row.entry_hash
+    db.commit()
+    return len(rows)

@@ -38,3 +38,38 @@ def test_an_edited_row_breaks_the_chain(db, card):
     db.commit()
     ok, _rows = audit.verify(db)
     assert ok is False
+
+
+def test_a_broken_chain_names_the_row_and_says_where(db, card):
+    from app import readiness
+    from app.models import DecisionLog
+
+    for stan in ("000001", "000002", "000003"):
+        guard.authorise(db, _charge(stan))
+    row = db.query(DecisionLog).order_by(DecisionLog.id).all()[1]
+    row.amount = 1
+    db.commit()
+
+    ok, _walked, broken = audit.walk(db)
+    assert ok is False
+    assert broken == row.id
+
+    chain = [c for c in readiness.run(db) if c["name"] == "Decision log chain"][0]
+    assert chain["ok"] is False
+    assert f"decision {row.id}" in chain["detail"]
+
+
+def test_signing_the_log_again_repairs_a_chain_whose_rows_were_removed(db, card):
+    from app.models import DecisionLog
+
+    for stan in ("000001", "000002", "000003"):
+        guard.authorise(db, _charge(stan))
+    middle = db.query(DecisionLog).order_by(DecisionLog.id).all()[1]
+    db.delete(middle)
+    db.commit()
+    assert audit.verify(db)[0] is False
+
+    audit.reseal(db)
+    ok, rows = audit.verify(db)
+    assert ok is True
+    assert rows == 2

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from sqlalchemy import func, select
 
-from .audit import verify
+from .audit import walk
 from .config import get_settings
 from .models import Bank, BankUser, CardToken, DecisionLog, Mandate
 
@@ -18,9 +18,13 @@ def _row(name: str, ok: bool, detail: str) -> dict:
 
 def run(db, bank_id: int | None = None) -> list[dict]:
     settings = get_settings()
-    chain_ok, chain_rows = verify(db, bank_id)
+    chain_ok, chain_rows, chain_broken = walk(db, bank_id)
+    if chain_ok:
+        chain_detail = f"{chain_rows:,} decisions walked, no break"
+    else:
+        chain_detail = f"the chain breaks at decision {chain_broken}, after {chain_rows:,} rows"
     checks = [
-        _row("Decision log chain", chain_ok, f"{chain_rows:,} decisions walked without a break"),
+        _row("Decision log chain", chain_ok, chain_detail),
     ]
 
     unsigned = db.scalar(
@@ -34,7 +38,11 @@ def run(db, bank_id: int | None = None) -> list[dict]:
         .where(Mandate.terms_hash.is_(None), Mandate.status == "active")
     ) or 0
     checks.append(
-        _row("Every agreement keeps its words", wording == 0, f"{wording:,} agreements without the wording")
+        _row(
+            "Every agreement keeps its words",
+            wording == 0,
+            f"{wording:,} agreement{'' if wording == 1 else 's'} without the wording",
+        )
     )
 
     untied = db.scalar(
@@ -42,7 +50,9 @@ def run(db, bank_id: int | None = None) -> list[dict]:
         .select_from(CardToken)
         .where(CardToken.bank_id.is_(None), ~CardToken.token.startswith("tok_visit_"))
     ) or 0
-    checks.append(_row("Every card tied to a bank", untied == 0, f"{untied:,} cards with no bank"))
+    checks.append(
+        _row("Every card tied to a bank", untied == 0, f"{untied:,} card{'' if untied == 1 else 's'} with no bank")
+    )
 
     banks = db.scalar(select(func.count()).select_from(Bank)) or 0
     officers = db.scalar(select(func.count()).select_from(BankUser)) or 0
