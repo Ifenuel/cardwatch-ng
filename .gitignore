@@ -16,3 +16,6 @@ dist/
 letters/
 shots/
 .DS_Store
+
+# internal notes, kept out of the public repo
+docs/owasp.md
