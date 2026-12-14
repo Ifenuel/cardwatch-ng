@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script src="/static/theme.js"></script>
+  <title>CardWatch NG</title>
+  <meta name="description" content="A mandate guard and a CBN dispute clock for Nigerian card payments.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/theme.css">
+  <link rel="stylesheet" href="/static/actions.css">
+  <style>
+    .hero { padding: 56px 0 40px; }
+    .hero h1 { font-size: clamp(30px, 6vw, 54px); line-height: 1.05; letter-spacing: -.03em; max-width: 20ch; }
+    .hero p { max-width: 62ch; color: var(--body, var(--ink)); font-size: 16px; margin-top: 18px; }
+    .grid3 { display: grid; gap: 1px; background: var(--rule); border: 1px solid var(--rule); margin: 8px 0 40px; }
+    .cell { background: var(--surface); padding: 20px; }
+    .cell h2 { font-family: var(--mono); font-size: 11px; letter-spacing: .15em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+    .cell p { margin: 0 0 14px; color: var(--body, var(--ink)); font-size: 14px; line-height: 1.5; }
+    .figs { display: grid; gap: 1px; background: var(--rule); border: 1px solid var(--rule); margin-bottom: 40px; }
+    .fig { background: var(--surface); padding: 18px 20px; }
+    .fig .n { font-family: var(--mono); font-size: clamp(26px, 7vw, 38px); letter-spacing: -.03em; color: var(--ink); }
+    .fig .l { font-family: var(--mono); font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-top: 6px; }
+    .fig .s { font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin-top: 6px; }
+    .film { border: 1px solid var(--rule); background: #000; margin-top: 14px; }
+    .film video { display: block; width: 100%; height: auto; }
+    @media (min-width: 800px) { .grid3, .figs { grid-template-columns: repeat(3, 1fr); } }
+  </style>
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="/"><span class="mark">CW</span><span class="nm">CARDWATCH</span><span class="ng">NG</span></a>
+    <nav class="nav" aria-label="Main">
+      <button class="theme-btn" id="themeBtn" type="button" aria-label="Switch between light and dark">
+        <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"/></svg>
+        <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+      </button>
+      <button class="menu-btn" id="menuBtn" type="button" aria-expanded="false" aria-controls="navLinks" aria-label="Open the menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+      <div class="nav-links" id="navLinks">
+      <a href="/desk">Desk</a>
+      <a href="/guard">Guard</a>
+      <a href="/cards">Cards</a>
+      <a href="/sandbox">Sandbox</a>
+      <a href="/try">Try yours</a>
+      <a href="/audit">Checks</a>
+      <a href="/install">Install</a>
+      </div>
+    </nav>
+  </header>
+
+  <main class="page">
+    <section class="hero">
+      <p class="eyebrow">Card disputes, Nigeria</p>
+      <h1>A saved card charge needs a live mandate. A disputed charge has a deadline.</h1>
+      <p class="hero-cta"><a class="action" href="#film">Watch the film</a></p>
+      <p>CardWatch sits in front of the issuer's card switch. It decides card authorisations on facts, with named reason codes, and it measures documented disputes against the CBN timelines. No score, no model, no guess.</p>
+    </section>
+
+    <section class="section" id="film">
+      <div class="section-head">
+        <h2>See it work</h2>
+        <span class="mono-note">two minutes, one take, live site</span>
+      </div>
+      <div class="film">
+        <video controls playsinline preload="metadata" poster="/static/walkthrough-poster.jpg" src="/static/cardwatch-walkthrough.mp4">
+          <a href="/static/cardwatch-walkthrough.mp4">Download the walkthrough</a>
+        </video>
+      </div>
+      <p class="mono-note">A merchant charge with no mandate. A charge above the cap. A cardholder charge approved. The dispute clock. A visitor's own card.</p>
+    </section>
+
+    <section class="grid3">
+      <div class="cell">
+        <h2>The guard</h2>
+        <p>Send a merchant charge and read the decision and its reason. Freeze a card or cancel a mandate and the next charge is declined.</p>
+        <a class="action" href="/guard">Open the guard</a>
+      </div>
+      <div class="cell">
+        <h2>Your own card</h2>
+        <p>Put a card number in and see the answer. Only the last four digits and the network are kept. The number is never stored.</p>
+        <a class="action" href="/try">Try your card</a>
+      </div>
+      <div class="cell">
+        <h2>The desk</h2>
+        <p>The banks' own audited refund figures next to the CBN clock, and thirteen documented disputes with their deadlines.</p>
+        <a class="action" href="/desk">Open the desk</a>
+      </div>
+    </section>
+
+    <section class="figs" aria-label="Published figures">
+      <div class="fig">
+        <div class="n">0.24%</div>
+        <div class="l">Access, FY2025 refunded</div>
+        <div class="s">of ₦424.10bn claimed, every complaint kind</div>
+      </div>
+      <div class="fig">
+        <div class="n">75.59%</div>
+        <div class="l">CBN desk, H2 2025 refunded</div>
+        <div class="s">of ₦13.60bn claimed by customers, H2 2025</div>
+      </div>
+      <div class="fig">
+        <div class="n">11 of 13</div>
+        <div class="l">Documented disputes</div>
+        <div class="s">past a CBN deadline</div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>Where the numbers come from</h2>
+        <span class="mono-note">audited statements, published cases</span>
+      </div>
+      <p class="body">Every figure is copied from an audited financial statement or a published report, and every case carries its publisher and date. A field the source does not state stays unstated. Nothing is invented for the demo.</p>
+      <p class="mono-note">Tokens and last four digits only. No card number is stored. The hosted store is Postgres, so a freeze or a new mandate survives a restart.</p>
+      <p class="mono-note"><a href="https://github.com/Ifenuel/cardwatch-ng">Source on GitHub</a></p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>CardWatch NG</span>
+    <span>Not a live bank. Published data only.</span>
+  </footer>
+
+  <script src="/static/home.js"></script>
+</body>
+</html>
