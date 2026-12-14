@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 
-from . import api, csrf, screens, visitor
+from . import api, csrf, screens, traffic, visitor
 from .db import get_db
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -43,6 +43,7 @@ app.include_router(api.router)
 app.include_router(screens.router)
 app.include_router(screens.auth_router)
 app.include_router(visitor.router)
+app.include_router(traffic.router)
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 
 
@@ -104,6 +105,7 @@ async def add_security_headers(request: Request, call_next):
                 status_code=403,
             )
     response = await call_next(request)
+    traffic.write(request, response.status_code)
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
     if request.method == "POST":

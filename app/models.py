@@ -184,3 +184,19 @@ class LoginSession(Base):
     user_id = Column(Integer, ForeignKey("bank_user.id"), nullable=True, index=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=False)
+
+class PageView(Base):
+    """One request, reduced to what a dashboard needs and nothing that names a person."""
+
+    __tablename__ = "page_view"
+
+    id = Column(Integer, primary_key=True)
+    at = Column(DateTime(timezone=True), default=utcnow, index=True)
+    path = Column(String(200), nullable=False)
+    method = Column(String(8), default="GET")
+    status = Column(Integer, default=200)
+    kind = Column(String(12), default="page")
+    referrer_host = Column(String(120))
+    country = Column(String(4))
+    device = Column(String(12))
+    visitor = Column(String(32), index=True, nullable=False)
