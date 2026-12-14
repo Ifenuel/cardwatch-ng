@@ -37,6 +37,7 @@ class Settings:
     session_hours: int
     shadow_mode: bool
     public_demo: bool
+    traffic_key: str
 
 
 @lru_cache(maxsize=1)
@@ -63,6 +64,8 @@ def get_settings() -> Settings:
             os.environ.get("PUBLIC_DEMO", "").strip().lower() in {"1", "true", "yes", "on"}
             or (app_env != "production" and os.environ.get("PUBLIC_DEMO", "").strip().lower() not in {"0", "false", "no"})
         ),
+        # Set this and /traffic answers only to a link that carries it.
+        traffic_key=(os.environ.get("TRAFFIC_KEY") or "").strip(),
     )
 
 

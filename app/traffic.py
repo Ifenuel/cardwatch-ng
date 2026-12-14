@@ -8,6 +8,7 @@ person is one visitor today and a different hash tomorrow.
 from __future__ import annotations
 
 import hashlib
+import secrets
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -91,7 +92,12 @@ def _unique(db: Session, since) -> int:
 @router.get("/traffic", response_class=HTMLResponse)
 def traffic(request: Request, db: Session = Depends(get_db)):
     settings = get_settings()
-    if not settings.public_demo:
+    if settings.traffic_key:
+        # The page exists only for a link that carries the key. Anything else
+        # gets the same answer an unknown address gets.
+        if not secrets.compare_digest(request.query_params.get("key", ""), settings.traffic_key):
+            raise HTTPException(status_code=404, detail="not found")
+    elif not settings.public_demo:
         if not session_is_valid(db, request.cookies.get(COOKIE_NAME)):
             raise HTTPException(status_code=401, detail="sign in to see traffic")
     now = utcnow()
