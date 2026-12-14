@@ -13,6 +13,11 @@
   <p class="mono-note">Claimed means what customers said was taken, not proven loss. Refunded is money actually paid back. Sources are in docs/sources.md.</p>
 </section>
 
+<style>
+  .film { border: 1px solid var(--rule); background: #000; }
+  .film video { display: block; width: 100%; height: auto; }
+</style>
+
 <section class="statline" aria-label="Headline numbers">
   <div class="stat">
     <span class="stat-label">Access, FY2025 refunded</span>
@@ -28,6 +33,18 @@
     <span class="stat-label">Documented cases</span>
     <span class="stat-value">{{ case_total }}</span>
     <span class="stat-note">{{ breach_total }} past a CBN deadline</span>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <h2>The film</h2>
+    <span class="mono-note">under 2 minutes</span>
+  </div>
+  <div class="film">
+    <video controls playsinline preload="metadata" poster="/static/walkthrough-poster.jpg" src="/static/cardwatch-walkthrough.mp4">
+      Your browser cannot play this film. The same film is on the front page.
+    </video>
   </div>
 </section>
 
