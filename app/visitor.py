@@ -1,12 +1,13 @@
 """Try the guard with a card of your own.
 
-The number is read once, checked against its own check digit, reduced to
-the last four digits and the network name, and then dropped. It is never
-stored, never logged and never sent anywhere. The database keeps the last
-four digits and the network, as a sandbox token.
+The number is read once, checked against its own check digit, and then
+dropped. It is never stored, never logged and never sent anywhere. The
+answer shows the last four digits and the network name once; the database
+keeps a token and no digits of the number at all.
 """
 from __future__ import annotations
 
+import secrets
 from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -15,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import guard, screens
+from .security import read_cookie, sign_cookie
 from .db import get_db
 from .models import CardToken
 from .timeutil import utcnow
@@ -71,9 +73,30 @@ def network_of(digits: str) -> str:
     return "Unknown"
 
 
-def _page(request: Request, db: Session, context: dict, status_code: int = 200):
+VISITOR_COOKIE = "cw_card"
+
+
+def visitor_token(request: Request) -> str:
+    """A random name for this visitor's test card. It holds no digit of the number."""
+    stored = read_cookie(request.cookies.get(VISITOR_COOKIE))
+    if stored and stored.startswith("tok_visit_"):
+        return stored
+    return "tok_visit_" + secrets.token_hex(8)
+
+
+def _page(request: Request, db: Session, context: dict, status_code: int = 200, token: str | None = None):
     cookie = screens._signed_in(request, db)
-    return screens._render(request, "visitor.html", {"page": "try", **context}, cookie, status_code=status_code)
+    response = screens._render(request, "visitor.html", {"page": "try", **context}, cookie, status_code=status_code)
+    if token:
+        response.set_cookie(
+            VISITOR_COOKIE,
+            sign_cookie(token),
+            max_age=30 * 24 * 3600,
+            httponly=True,
+            samesite="lax",
+            secure=request.url.scheme == "https",
+        )
+    return response
 
 
 @router.get("/try", response_class=HTMLResponse)
@@ -138,10 +161,11 @@ def try_submit(
 
     last4 = digits[-4:]
     network = network_of(digits)
-    token = f"tok_visit_{last4}"
+    token = visitor_token(request)
     card = db.scalar(select(CardToken).where(CardToken.token == token))
     if card is None:
-        card = CardToken(token=token, last4=last4, customer_id="visitor", status="active", created_at=utcnow())
+        # the last four stay in this answer only; the row keeps no part of the number
+        card = CardToken(token=token, last4="----", customer_id="visitor", status="active", created_at=utcnow())
         db.add(card)
         db.commit()
     # The full number ends here. Nothing below reads it again.
@@ -179,4 +203,5 @@ def try_submit(
                 "note": decision.note,
             },
         },
+        token=token,
     )

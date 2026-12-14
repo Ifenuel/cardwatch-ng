@@ -61,3 +61,19 @@ def test_the_page_never_prints_a_stack_trace(client, loaded):
         page = client.get(path)
         assert page.status_code in (200, 404)
         assert "Traceback" not in page.text
+
+
+def test_a_form_without_the_token_is_refused(client):
+    """Another site cannot post a charge, because it does not hold the token."""
+    answer = client.request(
+        "POST",
+        "/try",
+        data={"card_number": "4242424242424242", "merchant_id": "MRCH-STREAM", "amount": "2500"},
+    )
+    assert answer.status_code == 403
+    assert "Open the page again" in answer.text
+
+
+def test_the_page_carries_the_token_in_every_form(client):
+    page = client.get("/guard").text
+    assert 'name="csrf_token"' in page

@@ -77,3 +77,26 @@ document.addEventListener("click", function(event){
   var box = document.getElementById("toast");
   if (box) { box.hidden = true; box.classList.remove("on"); }
 });
+
+// Phone menu: open and close the folded links.
+(function () {
+  var button = document.getElementById("menuBtn");
+  var links = document.getElementById("navLinks");
+  if (!button || !links) return;
+  button.addEventListener("click", function () {
+    var open = links.classList.toggle("open");
+    button.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  links.addEventListener("click", function (event) {
+    if (event.target.tagName === "A") {
+      links.classList.remove("open");
+      button.setAttribute("aria-expanded", "false");
+    }
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") {
+      links.classList.remove("open");
+      button.setAttribute("aria-expanded", "false");
+    }
+  });
+})();

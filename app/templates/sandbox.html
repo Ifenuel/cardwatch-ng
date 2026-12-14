@@ -27,14 +27,25 @@
   </div>
 
   <div>
-    <h2>Cards in the sandbox</h2>
+    <h2>Try it</h2>
+    <pre class="code-block">curl -s https://cardwatch-ng.vercel.app/v1/authorise \
+  -H "X-API-Key: YOUR_KEY" \
+  -H "content-type: application/json" \
+  -d '{"mti":"0100","stan":"000001",
+       "pan_token":"tok_sandbox_4242",
+       "merchant_id":"MRCH-STREAM",
+       "amount":250000,
+       "entry_mode":"ecom",
+       "mit_indicator":"MIT"}'</pre>
+    <p class="mono-note">Decision, reason codes, matched mandate and latency come back in one response.</p>
+    <h2 class="space-top">Cards in the sandbox</h2>
     <form method="post" action="/sandbox/reset" class="space-top">
       <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
       <button class="action" type="submit">Reset the demo cards</button>
     </form>
     <p class="mono-note">Use this after testing. It puts every card and agreement back to its first state.</p>
     {% for card in cards %}
-    <p class="mono-note">{{ card.token }} / {{ card.last4 }} / {{ card.status }}</p>
+    <p class="mono-note">{{ card.token }} / ••{{ card.last4 }} / {{ card.status }}</p>
     {% endfor %}
   </div>
 </section>

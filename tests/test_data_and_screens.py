@@ -53,7 +53,7 @@ def test_letter_contains_the_record_and_the_rule(loaded):
 
 
 def test_desk_screen_renders_real_figures(browser):
-    response = browser.get("/")
+    response = browser.get("/desk")
     assert response.status_code == 200
     assert "Access Bank" in response.text
     assert "3,055,829" in response.text

@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Install | CardWatch NG{% endblock %}
+{% block content %}
+<section class="head">
+  <p class="eyebrow">Install</p>
+  <h1>How to run this inside your own network.</h1>
+  <p class="lede">This service is built to sit in a bank's own network, on the bank's own PostgreSQL, next to its card switch. Nothing calls out to the internet, and no customer data leaves.</p>
+</section>
+
+<section class="note">
+  <h2>What you need</h2>
+  <p>A Linux host or a container runtime, Python 3.11 or later, PostgreSQL 14 or later reachable from that host, one address inside your network such as <b>cardwatch.internal</b>, and a secret key of 32 random bytes.</p>
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <h2>Install</h2>
+    <span class="mono-note">run this once</span>
+  </div>
+  <pre class="code-block">python3 -m venv /opt/cardwatch && . /opt/cardwatch/bin/activate
+pip install -r requirements.txt
+export DATABASE_URL=postgresql://user:pass@host:5432/cardwatch
+export SECRET_KEY=$(python3 -c "import secrets;print(secrets.token_hex(32))")
+python -m app.setup --bank "Your Bank" --email ops@yourbank.ng</pre>
+  <p>The setup command makes the tables, then creates your bank and its first officer. It asks for the password and refuses a weak one.</p>
+
+  <div class="section-head space-top">
+    <h2>Sign in</h2>
+    <span class="mono-note">every screen is shut without it</span>
+  </div>
+  <p>Open the address and sign in with that officer's email and password. The sign out button sits in the top bar. On an install, <b>APP_ENV=production</b> turns the sign in on by itself.</p>
+
+  <div class="section-head space-top">
+    <h2>Run it</h2>
+    <span class="mono-note">four workers is a good start</span>
+  </div>
+  <pre class="code-block">uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4</pre>
+  <p>The first officer adds the rest of the team from the same install.</p>
+
+  <div class="section-head space-top">
+    <h2>The two-week pilot, in shadow mode</h2>
+    <span class="mono-note">block nothing at first</span>
+  </div>
+  <pre class="code-block">export SHADOW_MODE=1</pre>
+  <p>In shadow mode the guard answers every charge and records what it would have refused, but it blocks nothing. At the end of the pilot the decision log shows, charge by charge, what would have been stopped, and no customer was affected while you decided.</p>
+
+  <div class="section-head space-top">
+    <h2>Check it yourself</h2>
+    <span class="mono-note">read from the database, not from me</span>
+  </div>
+  <p>The <a href="/audit">Checks page</a> walks the decision chain and marks every check: the chain holds, every decision is signed, every agreement keeps its words, every card belongs to a bank.</p>
+  <p><a class="action" href="/audit">Open the checks</a></p>
+</section>
+{% endblock %}

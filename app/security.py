@@ -1,4 +1,4 @@
-"""Sessions of officers, signed cookies and sandbox API keys."""
+"""Anonymous sessions and sandbox API keys. No sign up, no email."""
 from __future__ import annotations
 
 import hashlib

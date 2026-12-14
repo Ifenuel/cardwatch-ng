@@ -7,6 +7,10 @@
   <p class="lede">Freeze a card or cancel a mandate and the next merchant-initiated charge is declined. The token is the only identifier stored.</p>
 </section>
 
+  {% if notice %}
+  <p class="status active banner">{{ notice }}</p>
+  {% endif %}
+
 <section class="records">
   {% for card in cards %}
   <div class="rec static">
@@ -67,4 +71,26 @@
 {% endif %}
 
 <p class="mono-note">The sandbox token is a test card. The freeze buttons change live state for this lab, not for a real issuer.</p>
+
+<section class="section">
+  <div class="section-head">
+    <h2>Add a card</h2>
+    <span class="mono-note">token only, never the number</span>
+  </div>
+  <p>Add the token your switch already holds for the card. Last four digits are for the officer's eyes. No card number is stored.</p>
+  <form method="post" action="/cards" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+    <label>Token
+      <input name="token" required minlength="8" maxlength="64" placeholder="tok_bank_0017">
+    </label>
+    <label>Last four
+      <input name="last4" required inputmode="numeric" pattern="\d{4}" maxlength="4" placeholder="0017">
+    </label>
+    <label>Customer, if you keep one
+      <input name="customer_id" maxlength="64" placeholder="CUST-10032">
+    </label>
+    <button class="action" type="submit">Add this card</button>
+  </form>
+</section>
+
 {% endblock %}

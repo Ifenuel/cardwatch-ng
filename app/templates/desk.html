@@ -4,19 +4,25 @@
 <section class="head">
   <p class="eyebrow">Card disputes, Nigeria</p>
   <h1>The refund is possible. The first desk does not pay it.</h1>
-  <p class="lede">Access Bank received {{ access.complaints_received | default(0) | int }} complaints in FY2025 and refunded {{ access.refund_pct_of_claimed | pct }} of the amount claimed. The CBN consumer desk refunded {{ cbn.refund_pct_of_claimed | pct }} in the same period. These are the banks' own audited figures.</p>
+  {% if access %}
+  <p class="lede">Access Bank recorded {{ "{:,}".format(access.complaints_received | default(0) | int) }} customer complaints in FY2025 and refunded {{ access.refund_pct_of_claimed | pct }} of the value claimed. Those complaints are of every kind, card and transfer together. At the CBN, card and electronic complaints were the largest group in H2 2025: 4,553 of 12,425, against 3,514 for fraud.</p>
+  {% else %}
+  <p class="lede">The complaint figures are not loaded on this install. Run the seed command, then open this page again. At the CBN, card and electronic complaints were the largest group in H2 2025: 4,553 of 12,425, against 3,514 for fraud.</p>
+  {% endif %}
+  <p class="mono-note">Of the {{ case_total }} documented cases, {{ card_cases }} are card debits and {{ other_cases }} are transfers or takeovers, kept because the same CBN clock applies to each one.</p>
+  <p class="mono-note">Claimed means what customers said was taken, not proven loss. Refunded is money actually paid back. Sources are in docs/sources.md.</p>
 </section>
 
 <section class="statline" aria-label="Headline numbers">
   <div class="stat">
     <span class="stat-label">Access, FY2025 refunded</span>
-    <span class="stat-value">{{ access.refund_pct_of_claimed | pct }}</span>
-    <span class="stat-note">of {{ access.amount_claimed_ngn | naira }} claimed</span>
+    <span class="stat-value">{{ access.refund_pct_of_claimed | pct if access else "not loaded" }}</span>
+    <span class="stat-note">{% if access %}of {{ access.amount_claimed_ngn | naira }} claimed, all complaint types{% else %}run the seed command{% endif %}</span>
   </div>
   <div class="stat">
     <span class="stat-label">CBN desk, H2 2025 refunded</span>
-    <span class="stat-value">{{ cbn.refund_pct_of_claimed | pct }}</span>
-    <span class="stat-note">of {{ cbn.amount_claimed_ngn | naira }} claimed</span>
+    <span class="stat-value">{{ cbn.refund_pct_of_claimed | pct if cbn else "not loaded" }}</span>
+    <span class="stat-note">{% if cbn %}of {{ cbn.amount_claimed_ngn | naira }} claimed{% else %}run the seed command{% endif %}</span>
   </div>
   <div class="stat">
     <span class="stat-label">Documented cases</span>

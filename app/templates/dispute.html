@@ -6,6 +6,7 @@
   <h1>{{ case.bank }}</h1>
   <p class="head-amount mono">{{ case.amount_ngn | naira }}</p>
   <p class="lede">{{ case.counterparty_or_narration or "not stated" }}</p>
+  <p class="mono-note">Kind of debit: {{ case.dispute_class | kind }}</p>
   <p class="mono-note">{{ case.person or "Not named" }} / {{ case.publisher }} / {{ case.published | day }}</p>
 </section>
 

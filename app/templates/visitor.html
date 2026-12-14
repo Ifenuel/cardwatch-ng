@@ -4,12 +4,12 @@
 <section class="head">
   <p class="eyebrow">Bring your own card</p>
   <h1>Put a card in and see the answer.</h1>
-  <p class="lede">The guard reads the number once, checks its check digit, and drops it. The answer shows the last four digits and the network. The number is not stored, not logged and not sent anywhere.</p>
+  <p class="lede">The guard reads the number once, checks its check digit, keeps the last four digits and the network, and drops the rest. The number is not stored, not logged and not sent anywhere.</p>
 </section>
 
 <section class="note">
   <h2>What happens to the number</h2>
-  <p>The full card number lives in memory for one request. The database keeps a token and no digit of the number at all. There is no card number column in the schema, so it cannot be saved by mistake.</p>
+  <p>The full card number lives in memory for one request. The database keeps the last four digits and the network name, nothing more. There is no card number column in the schema, so it cannot be saved by mistake.</p>
   <p>Use a test number, or your own card if you accept that this is a demonstration, not a payment. <b>4111 1111 1111 1111</b> is a public test number that passes the check digit.</p>
 </section>
 

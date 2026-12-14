@@ -46,5 +46,16 @@ export SHADOW_MODE=1
 ```
 
 In shadow mode the guard answers every charge and records what it would have refused, but it
-blocks nothing. At the end of the pilot the decision log shows, charge by charge, what the
-bank would have stopped, and no customer was affected while it was decided.
+blocks nothing. The bank sees the count before it changes anything. When the count is agreed,
+remove the setting and the refusals begin.
+
+## What to watch
+
+- `/healthz` answers `{"status":"ok"}` when the process is up.
+- `/v1/decisions` lists every decision with its reason codes.
+- The number of `DECLINE` answers per day is the size of the problem the bank did not see.
+
+## Backup and restore
+
+The whole state is in PostgreSQL. `pg_dump cardwatch` is a complete backup; restore it into a
+fresh database and start the service against it. The service holds nothing else.

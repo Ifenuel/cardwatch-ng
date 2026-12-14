@@ -1,10 +1,12 @@
 """Server rendered screens. Plain HTML, no front end framework."""
 from __future__ import annotations
 
+import re
 import time
 
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from urllib.parse import quote
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, Query, Request
@@ -262,6 +264,26 @@ def home(request: Request, db: Session = Depends(get_db)):
     return response
 
 
+@router.get("/install", response_class=HTMLResponse)
+def install_page(request: Request, db: Session = Depends(get_db)):
+    """How a bank runs this inside its own network."""
+    return _render(request, "install.html", {"page": "install"}, _signed_in(request, db))
+
+
+@router.get("/audit", response_class=HTMLResponse)
+def audit_page(request: Request, db: Session = Depends(get_db)):
+    """Walk the decision chain and mark every check a bank asks about."""
+    from . import readiness
+
+    checks = readiness.run(db, viewer_bank(request))
+    return _render(
+        request,
+        "audit.html",
+        {"page": "audit", "checks": checks, "all_ok": all(c["ok"] for c in checks)},
+        _signed_in(request, db),
+    )
+
+
 @router.get("/desk", response_class=HTMLResponse)
 def desk(request: Request, db: Session = Depends(get_db)):
     cookie = _signed_in(request, db)
@@ -467,6 +489,7 @@ def cards_page(request: Request, page: int = Query(1, ge=1), db: Session = Depen
             "page_no": page,
             "pages": pages,
             "per_card": MANDATES_PER_CARD,
+            "notice": request.query_params.get("notice"),
             "all_mandates": db.scalar(
                 select(func.count()).select_from(Mandate)
                 if bank_id is None
@@ -475,6 +498,42 @@ def cards_page(request: Request, page: int = Query(1, ge=1), db: Session = Depen
         },
         cookie,
     )
+
+
+@router.post("/cards")
+def add_card(
+    request: Request,
+    token: str = Form(...),
+    last4: str = Form(...),
+    customer_id: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    """A bank adds a card token of its own. The card number never arrives here."""
+    cookie = _signed_in(request, db)
+    if not cookie and not get_settings().public_demo:
+        return RedirectResponse("/login", status_code=303)
+    token = (token or "").strip()
+    last4 = (last4 or "").strip()
+    reason = None
+    if not re.fullmatch(r"[A-Za-z0-9_\-]{8,64}", token):
+        reason = "A token needs 8 to 64 letters, numbers, dashes or underscores."
+    elif not re.fullmatch(r"\d{4}", last4):
+        reason = "Enter the last four digits of the card."
+    elif db.scalar(select(CardToken).where(CardToken.token == token)) is not None:
+        reason = "This token is already on the list."
+    if reason:
+        return RedirectResponse("/cards?notice=" + quote(reason), status_code=303)
+    db.add(
+        CardToken(
+            token=token,
+            last4=last4,
+            status="active",
+            customer_id=(customer_id or "").strip() or None,
+            bank_id=viewer_bank(request),
+        )
+    )
+    db.commit()
+    return RedirectResponse("/cards?notice=" + quote("Card " + token + " added."), status_code=303)
 
 
 @router.post("/cards/{token}/freeze")

@@ -2,17 +2,26 @@
 {% block title %}Decision log | CardWatch NG{% endblock %}
 {% block content %}
 <section class="head">
-  <p class="eyebrow">Decision log</p>
-  <h1>{% if ok %}The chain holds.{% else %}The chain is broken.{% endif %}</h1>
-  <p class="lede">{{ "{:,}".format(rows) }} decisions walked. Every one carries a hash of the decision before it, so a single edited row shows here.</p>
+  <p class="eyebrow">Readiness checks</p>
+  <h1>{% if all_ok %}Every check passes.{% else %}One check needs attention.{% endif %}</h1>
+  <p class="lede">{{ checks|length }} checks. Each one reads the saved records and says pass or fail, so you do not have to take my word for it.</p>
 </section>
 
-<section class="note">
-  <h2>What this proves</h2>
-  <p>A clean walk means no saved decision was changed after it was written. If a row is edited, the hash after it stops matching and this page says the chain is broken.</p>
-  {% if not ok %}
-  <p class="status overdue">One or more rows do not match. Compare the log against the bank's own copy before you trust it.</p>
-  {% endif %}
-  <p><a class="action" href="/audit">Check again</a></p>
+<section class="records">
+  {% for check in checks %}
+  <div class="rec static">
+    <div class="rec-head">
+      <span class="rec-title">{{ check.name }}</span>
+      <span class="status {{ 'active' if check.ok else 'overdue' }}">{{ "pass" if check.ok else "fail" }}</span>
+    </div>
+    <div class="rec-meta"><span>{{ check.detail }}</span></div>
+  </div>
+  {% endfor %}
+</section>
+
+<section class="note space-top">
+  <h2>What the chain means</h2>
+  <p>Every decision carries a fingerprint built from its own answer and the one before it. Change one saved row and the fingerprints after it stop matching, so a bank can prove the log was not edited.</p>
+  <p><a class="action" href="/audit">Run the checks again</a></p>
 </section>
 {% endblock %}
