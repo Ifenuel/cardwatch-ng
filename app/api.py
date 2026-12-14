@@ -106,7 +106,9 @@ def authorise(payload: AuthoriseIn, request: Request, db: Session = Depends(get_
         three_ds=payload.three_ds,
         network_transaction_id=payload.network_transaction_id,
     )
-    decision = guard.authorise(db, charge, source="lab" if source == "api_key" else "screen")
+    decision = guard.authorise(
+        db, charge, source="lab" if source == "api_key" else "screen", bank_id=guard.host_bank_id(db)
+    )
     return {
         "decision_id": decision.decision_id,
         "decision": decision.decision,

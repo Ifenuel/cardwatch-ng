@@ -8,6 +8,7 @@ from __future__ import annotations
 from sqlalchemy import func, select
 
 from .audit import walk
+from .guard import host_bank_id
 from .config import get_settings
 from .models import Bank, BankUser, CardToken, DecisionLog, Mandate
 
@@ -18,9 +19,12 @@ def _row(name: str, ok: bool, detail: str) -> dict:
 
 def run(db, bank_id: int | None = None) -> list[dict]:
     settings = get_settings()
+    if bank_id is None:
+        # The walk has to follow one bank's chain, so use the bank this host serves.
+        bank_id = host_bank_id(db)
     chain_ok, chain_rows, chain_broken = walk(db, bank_id)
     if chain_ok:
-        chain_detail = f"{chain_rows:,} decisions walked, no break"
+        chain_detail = f"{chain_rows:,} decision{'' if chain_rows == 1 else 's'} walked, no break"
     else:
         chain_detail = f"the chain breaks at decision {chain_broken}, after {chain_rows:,} rows"
     checks = [

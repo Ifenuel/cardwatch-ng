@@ -19,7 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .models import CardToken, DecisionLog, Mandate, MerchantBlock
+from .models import Bank, CardToken, DecisionLog, Mandate, MerchantBlock
 from .timeutil import as_utc, utcnow
 from .velocity import get_store
 
@@ -146,14 +146,21 @@ def _mandate_failure(db: Session, mandate: Mandate, charge: Charge, now: datetim
     return None
 
 
-def authorise(db: Session, charge: Charge, source: str = "api") -> Decision:
+def host_bank_id(db: Session) -> int | None:
+    """The one bank this host serves. None when the database holds none or several."""
+    ids = db.scalars(select(Bank.id).order_by(Bank.id)).all()
+    return ids[0] if len(ids) == 1 else None
+
+
+def authorise(db: Session, charge: Charge, source: str = "api", bank_id: int | None = None) -> Decision:
     started = time.perf_counter()
     now = utcnow()
     reasons: list[str] = []
     note: str | None = None
     matched: Mandate | None = None
     decision = "APPROVE"
-    bank_id: int | None = None
+    # A card the host does not know still belongs to the bank that sent the message.
+    home_bank = bank_id
 
     def finish() -> Decision:
         nonlocal decision, note
@@ -165,7 +172,7 @@ def authorise(db: Session, charge: Charge, source: str = "api") -> Decision:
                 decision = "SHADOW"
                 note = "shadow mode: this charge was recorded, not blocked"
         record = DecisionLog(
-            bank_id=bank_id,
+            bank_id=bank_id if bank_id is not None else home_bank,
             mti=charge.mti[:4] or "0100",
             stan=charge.stan[:6] or "000000",
             pan_token=charge.pan_token[:64],

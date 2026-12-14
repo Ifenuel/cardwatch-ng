@@ -383,7 +383,7 @@ def guard_submit(
         entry_mode=entry_mode,
         mit_indicator=mit_indicator,
     )
-    decision = guard.authorise(db, charge, source="screen")
+    decision = guard.authorise(db, charge, source="screen", bank_id=viewer_bank(request) or guard.host_bank_id(db))
     result = {
         "decision": decision.decision,
         "reason_codes": decision.reason_codes,
