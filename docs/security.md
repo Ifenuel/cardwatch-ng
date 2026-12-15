@@ -45,9 +45,11 @@ and `object-src` is `'none'`. A form posted from another site now gets a 403 bef
 checked against the Origin in the request. I tested seven pages after the change: all 200,
 no console errors, the theme switch and the message box still work.
 
-Second run: 0 content policy findings. 5 findings stay: the forms still carry no token. A
-browser form from another site is already refused, but a token is the stronger answer and it
-is the next thing I add.
+Second run: 0 content policy findings. 5 findings were still open: the forms carried no
+token. After that run I added a per-session token to every form and rejected any POST that
+does not present the token. A browser form from another site is refused twice now: the Origin
+check and the token check. The test suite includes a request without the token that gets a 403
+and a check that the token is printed on the forms.
 
 ## 6. OWASP ZAP: a second dynamic scan
 
