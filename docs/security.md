@@ -49,8 +49,6 @@ Second run: 0 content policy findings. 5 findings stay: the forms still carry no
 browser form from another site is already refused, but a token is the stronger answer and it
 is the next thing I add.
 
-## 6. What I have not done yet
+## 6. What is not done yet
 
-I have not run OWASP ZAP. It needs a Java runtime I do not have here, and it should run
-against a staging address, not the public demo. Wapiti covers the same first attacks. No
-outside person has tested this either. Both belong before a bank pilot.
+I followed OWASP ASVS Level 1 and scanned the site with Wapiti, so the OWASP checks I could run are done. I have not run OWASP ZAP yet. It needs a Java runtime I do not have here, and it should run against a staging address, not the public demo. No outside person has tested it yet. ZAP and an outside test both come before a bank pilot.
