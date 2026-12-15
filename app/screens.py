@@ -361,9 +361,20 @@ def guard_submit(
         "mit_indicator": mit_indicator,
         "entry_mode": entry_mode,
     }
+    mit_indicator = "MIT" if mit_indicator.strip().upper() == "MIT" else "CIT"
+    if not entry_mode.strip() in {"ecom", "chip", "contactless", "token", "nfc"}:
+        entry_mode = "ecom"
+    if len(pan_token.strip()) > 64 or len(merchant_id.strip()) > 64:
+        return _render(
+            request,
+            "guard.html",
+            guard_context(db, form=form, result={"error": "Choose a card token and a merchant from the list."}, bank_id=viewer_bank(request)),
+            cookie,
+            status_code=422,
+        )
     try:
         naira_value = Decimal(amount.replace(",", "").strip())
-        if naira_value <= 0:
+        if not naira_value.is_finite() or naira_value <= 0 or naira_value > Decimal("1000000000000"):
             raise ValueError
     except Exception:
         return _render(
@@ -383,6 +394,7 @@ def guard_submit(
         entry_mode=entry_mode,
         mit_indicator=mit_indicator,
     )
+    form.update({"mit_indicator": mit_indicator, "entry_mode": entry_mode})
     decision = guard.authorise(db, charge, source="screen", bank_id=viewer_bank(request) or guard.host_bank_id(db))
     result = {
         "decision": decision.decision,

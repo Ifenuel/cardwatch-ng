@@ -79,7 +79,7 @@ SECURITY_HEADERS = {
     "permissions-policy": "geolocation=(), camera=(), microphone=(), payment=()",
     "cross-origin-opener-policy": "same-origin",
     "content-security-policy": (
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     ),
 }
 
@@ -103,6 +103,7 @@ async def add_security_headers(request: Request, call_next):
             return HTMLResponse(
                 "<h1>This form cannot be used</h1><p>Open the page again and send it from there.</p>",
                 status_code=403,
+                headers=SECURITY_HEADERS,
             )
     response = await call_next(request)
     traffic.write(request, response.status_code)
@@ -112,7 +113,7 @@ async def add_security_headers(request: Request, call_next):
         said = request.headers.get("origin") or request.headers.get("referer") or ""
         host = request.headers.get("host", "")
         if said and said.split("//")[-1].split("/")[0] != host:
-            return JSONResponse(status_code=403, content={"detail": "This form came from another site."})
+            return JSONResponse(status_code=403, content={"detail": "This form came from another site."}, headers=SECURITY_HEADERS)
     origin = request.headers.get("origin")
     if origin:
         host = request.headers.get("host", "")

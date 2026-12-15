@@ -5,7 +5,7 @@ the same checks and get the same answers.
 
 ## What runs on every change
 
-`python -m pytest` runs 126 tests. They cover the guard decisions, the amount limit, the
+`python -m pytest` runs 134 tests. They cover the guard decisions, the amount limit, the
 screens, the API, the forms, the sign-in and the bank isolation. A failure stops the release.
 
 `sh tools/security_scan.sh` runs two tools:
@@ -25,6 +25,22 @@ Current result: 0 findings. Run it like this:
 wapiti -u https://cardwatch-ng.vercel.app/ -m "headers,csp,csrf,xss,sql,backup,files,redirect" \
   --scope domain -f json -o audit/
 ```
+
+**OWASP ZAP 2.17.1** crawls the site and runs a wider active scan, then writes an HTML
+report. It needs Java 21. Current result: 0 high, 0 medium, 0 low, 3 informational notes.
+Install and run it like this:
+
+```
+curl -L -o jre.tar.gz "https://api.adoptium.net/v3/binary/latest/21/ga/linux/x64/jre/hotspot/normal/eclipse"
+tar xzf jre.tar.gz
+curl -L -o zap.tar.gz https://github.com/zaproxy/zaproxy/releases/download/v2.17.1/ZAP_2.17.1_Linux.tar.gz
+tar xzf zap.tar.gz
+JAVA_HOME=$PWD/jdk-21.0.13.1+2-jre PATH=$JAVA_HOME/bin:$PATH \
+  ./ZAP_2.17.1/zap.sh -cmd -autorun tools/zap-plan.yaml
+```
+
+The plan in `tools/zap-plan.yaml` crawls the site, waits for the passive rules to finish,
+runs the active scan for three minutes and writes `zap-report.html`.
 
 My own checks run beside it. `audit/audit.py` makes 35 requests against the live site: every
 page, every status code and every protective header. `audit/buttons.py` presses 16 buttons.

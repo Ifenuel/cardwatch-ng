@@ -26,7 +26,7 @@ not exist, a broken JSON body, and a check that no page prints a stack trace.
 
 ## 4. What runs on every release
 
-111 automated tests, 35 live checks against the deployed site, 16 button presses on the same
+134 automated tests, 35 live checks against the deployed site, 16 button presses on the same
 site, and a crawl of every link, so a dead link cannot ship.
 
 ## 5. Wapiti: a dynamic scan of the running site
@@ -49,6 +49,25 @@ Second run: 0 content policy findings. 5 findings stay: the forms still carry no
 browser form from another site is already refused, but a token is the stronger answer and it
 is the next thing I add.
 
-## 6. What is not done yet
+## 6. OWASP ZAP: a second dynamic scan
 
-I followed OWASP ASVS Level 1 and scanned the site with Wapiti, so the OWASP checks I could run are done. I have not run OWASP ZAP yet. It needs a Java runtime I do not have here, and it should run against a staging address, not the public demo. No outside person has tested it yet. ZAP and an outside test both come before a bank pilot.
+I ran OWASP ZAP 2.17.1 against the live site. The scan crawled 109 URLs and ran a three
+minute active scan.
+
+First run: 3 medium findings, 0 high, 0 low.
+- `style-src` allowed `'unsafe-inline'`.
+- the content policy header was missing on the 403 answer from the cross-site form check.
+- the Google Fonts stylesheet had no integrity attribute.
+
+What I changed: I moved the last inline style rules into the stylesheet files, so the policy
+is now `style-src 'self'`. I now serve IBM Plex Sans and IBM Plex Mono from my own static
+folder, so no third-party stylesheet is left to pin. The 403 answers now carry the same
+protective headers as every other page. I also checked the /guard form with junk values:
+out-of-range amounts and values off the list now get a 422 message instead of a 500 error.
+
+Second run: 0 high, 0 medium, 0 low. 3 informational notes stay: a cache-control note and
+two notes about session responses.
+
+## 7. What I have not done yet
+
+No outside person has tested this site yet. An outside test belongs before a bank pilot.

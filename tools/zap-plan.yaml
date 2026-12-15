@@ -1,0 +1,26 @@
+env:
+  contexts:
+    - name: cardwatch
+      urls:
+        - https://cardwatch-ng.vercel.app
+      includePaths:
+        - "https://cardwatch-ng\\.vercel\\.app.*"
+jobs:
+  - type: spider
+    parameters:
+      maxDuration: 1
+      maxDepth: 2
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 1
+  - type: activeScan
+    parameters:
+      maxDuration: 3
+      maxRuleDurationInMins: 1
+      maxScanDurationInMins: 3
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: .
+      reportFile: zap-report.html
+      reportTitle: CardWatch ZAP scan

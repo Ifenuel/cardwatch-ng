@@ -13,11 +13,6 @@
   <p class="mono-note">Claimed means what customers said was taken, not proven loss. Refunded is money actually paid back. Sources are in docs/sources.md.</p>
 </section>
 
-<style>
-  .film { border: 1px solid var(--rule); background: #000; }
-  .film video { display: block; width: 100%; height: auto; }
-</style>
-
 <section class="statline" aria-label="Headline numbers">
   <div class="stat">
     <span class="stat-label">Access, FY2025 refunded</span>
@@ -69,7 +64,7 @@
         <span class="status {{ row.clock.overall }}">{{ row.clock.overall }}</span>
         <span class="mono-note">{{ row.clock.route_label }}</span>
       </div>
-      <span class="bar"><span class="bar-fill {{ row.clock.overall }}" style="width: {{ 100 if row.clock.overall == 'overdue' else 62 }}%"></span></span>
+      <span class="bar"><span class="bar-fill {{ row.clock.overall }} w-{{ 100 if row.clock.overall == 'overdue' else 62 }}"></span></span>
     </a>
     {% endfor %}
   </div>
@@ -92,7 +87,7 @@
         <span>claimed {{ row.amount_claimed_ngn | naira }}</span>
         <span>refunded {{ row.amount_refunded_ngn | naira }}</span>
       </div>
-      <span class="bar"><span class="bar-fill" style="width: {{ (100 * (row.refund_pct_of_claimed | float) / 80) | round(1) }}%"></span></span>
+      <span class="bar">{% set rw = ((100 * (row.refund_pct_of_claimed | float) / 80) | round(0) | int) %}<span class="bar-fill w-{{ 100 if rw > 100 else 0 if rw < 0 else rw }}"></span></span>
       <div class="rec-source"><a href="{{ row.source_url }}" rel="noreferrer noopener">Source</a></div>
     </div>
     {% endfor %}
@@ -120,7 +115,7 @@
         <span class="status {{ clock.overall }}">{{ clock.overall }}</span>
         <span class="mono-note">{{ case.publisher }}</span>
       </div>
-      <span class="bar"><span class="bar-fill {{ clock.overall }}" style="width: {{ 100 if clock.overall == 'overdue' else 62 if clock.overall == 'late' else 24 }}%"></span></span>
+      <span class="bar"><span class="bar-fill {{ clock.overall }} w-{{ 100 if clock.overall == 'overdue' else 62 if clock.overall == 'late' else 24 }}"></span></span>
     </a>
     {% endfor %}
   </div>
