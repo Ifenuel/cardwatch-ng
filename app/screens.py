@@ -563,7 +563,7 @@ def add_card(
         )
     )
     db.commit()
-    return RedirectResponse("/cards?notice=" + quote("Card " + token + " added."), status_code=303)
+    return RedirectResponse("/cards", status_code=303)
 
 
 @router.post("/cards/{token}/freeze")
@@ -617,7 +617,7 @@ def add_notice(
         )
     )
     db.commit()
-    return RedirectResponse("/cards?notice=" + quote("Debit notice sent for " + merchant_name.strip() + "."), status_code=303)
+    return RedirectResponse("/cards", status_code=303)
 
 
 @router.post("/cards/notices/{notice_id}/cancel")
@@ -632,7 +632,7 @@ def cancel_notice_form(notice_id: int, request: Request, db: Session = Depends(g
         notice.status = "cancelled"
         notice.cancelled_at = utcnow()
         db.commit()
-    return RedirectResponse("/cards?notice=" + quote("Notice cancelled. The next charge from this merchant will be declined."), status_code=303)
+    return RedirectResponse("/cards", status_code=303)
 
 
 @router.post("/cards/{token}/block-merchant")
@@ -651,7 +651,7 @@ def block_merchant_form(token: str, request: Request, merchant_id: str = Form(..
     if row is None:
         db.add(CardMerchantBlock(card_token=token, merchant_id=merchant_id, reason="blocked by card holder", bank_id=card.bank_id))
         db.commit()
-    return RedirectResponse("/cards?notice=" + quote("Merchant " + merchant_id + " blocked on this card only."), status_code=303)
+    return RedirectResponse("/cards", status_code=303)
 
 
 @router.get("/sandbox", response_class=HTMLResponse)
