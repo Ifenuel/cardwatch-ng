@@ -375,3 +375,7 @@ code { font-family: var(--mono); font-size: 0.9em; }
 
 .film { border: 1px solid var(--rule); background: #000; }
 .film video { display: block; width: 100%; height: auto; }
+
+.notice-form { margin-top: 0.75rem; }
+.notice-form summary { cursor: pointer; font-family: var(--mono, monospace); font-size: 0.82rem; padding: 0.35rem 0; }
+.notice-form .row { margin-top: 0.5rem; }
