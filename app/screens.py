@@ -19,7 +19,7 @@ from . import csrf, guard
 from .config import get_settings
 from .clock import assess
 from .db import get_db
-from .models import Bank, BankUser, CardToken, Case, ComplaintStat, DecisionLog, Mandate
+from .models import Bank, BankUser, CardMerchantBlock, CardToken, Case, ComplaintStat, DebitNotice, DecisionLog, Mandate
 from .security import (
     COOKIE_NAME,
     check_password,
@@ -332,7 +332,7 @@ def guard_context(db: Session, result=None, form=None, bank_id: int | None = Non
         "mandate_total": mandate_total,
         "decisions": decisions,
         "result": result,
-        "form": form or {"pan_token": cards[0].token if cards else "", "merchant_id": "MRCH-STREAM", "amount": "2500", "mit_indicator": "MIT"},
+        "form": form or {"pan_token": cards[0].token if cards else "", "merchant_id": "MRCH-STREAM", "amount": "2500", "mit_indicator": "MIT", "entry_mode": "ecom", "three_ds": "Y"},
         "reason_codes": guard.REASON_CODES,
     }
 
@@ -351,6 +351,7 @@ def guard_submit(
     amount: str = Form(...),
     mit_indicator: str = Form("CIT"),
     entry_mode: str = Form("ecom"),
+    three_ds: str = Form(""),
     db: Session = Depends(get_db),
 ):
     cookie = _signed_in(request, db)
@@ -360,6 +361,7 @@ def guard_submit(
         "amount": amount,
         "mit_indicator": mit_indicator,
         "entry_mode": entry_mode,
+        "three_ds": three_ds,
     }
     mit_indicator = "MIT" if mit_indicator.strip().upper() == "MIT" else "CIT"
     if not entry_mode.strip() in {"ecom", "chip", "contactless", "token", "nfc"}:
@@ -393,8 +395,9 @@ def guard_submit(
         currency="NGN",
         entry_mode=entry_mode,
         mit_indicator=mit_indicator,
+        three_ds=(three_ds or None),
     )
-    form.update({"mit_indicator": mit_indicator, "entry_mode": entry_mode})
+    form.update({"mit_indicator": mit_indicator, "entry_mode": entry_mode, "three_ds": three_ds})
     decision = guard.authorise(db, charge, source="screen", bank_id=viewer_bank(request) or guard.host_bank_id(db))
     result = {
         "decision": decision.decision,
@@ -489,6 +492,17 @@ def cards_page(request: Request, page: int = Query(1, ge=1), db: Session = Depen
             bucket = by_token.setdefault(mandate.card_token, [])
             if len(bucket) < MANDATES_PER_CARD:
                 bucket.append(mandate)
+    notices_by_token: dict[str, list[DebitNotice]] = {}
+    if tokens:
+        shown_notices = db.scalars(
+            select(DebitNotice)
+            .where(DebitNotice.card_token.in_(tokens))
+            .order_by(DebitNotice.id.desc())
+        ).all()
+        for notice_row in shown_notices:
+            bucket = notices_by_token.setdefault(notice_row.card_token, [])
+            if len(bucket) < 4:
+                bucket.append(notice_row)
     return _render(
         request,
         "cards.html",
@@ -496,6 +510,7 @@ def cards_page(request: Request, page: int = Query(1, ge=1), db: Session = Depen
             "page": "cards",
             "cards": cards,
             "by_token": by_token,
+            "notices_by_token": notices_by_token,
             "counts": counts,
             "total": total,
             "page_no": page,
@@ -558,6 +573,82 @@ def freeze_card(token: str, request: Request, db: Session = Depends(get_db)):
         card.frozen_at = utcnow()
         db.commit()
     return RedirectResponse("/cards", status_code=303)
+
+
+@router.post("/cards/{token}/notices")
+def add_notice(
+    token: str,
+    request: Request,
+    merchant_id: str = Form(...),
+    merchant_name: str = Form(...),
+    amount: str = Form(...),
+    hours: str = Form("48"),
+    db: Session = Depends(get_db),
+):
+    """Send a named notice before a saved card debit. At least 24 hours ahead."""
+    card = db.scalar(select(CardToken).where(CardToken.token == token))
+    if card is None or (viewer_bank(request) is not None and card.bank_id != viewer_bank(request)):
+        return RedirectResponse("/cards?notice=" + quote("Card not found."), status_code=303)
+    try:
+        kobo = int(Decimal(amount.replace(",", "").strip()) * 100)
+        ahead = int(hours)
+    except Exception:
+        return RedirectResponse("/cards?notice=" + quote("Enter an amount and a number of hours."), status_code=303)
+    if kobo <= 0 or ahead < 24:
+        return RedirectResponse(
+            "/cards?notice=" + quote("A notice needs an amount above zero and at least 24 hours before the debit."),
+            status_code=303,
+        )
+    now = utcnow()
+    db.add(
+        DebitNotice(
+            bank_id=card.bank_id,
+            card_token=card.token,
+            merchant_id=merchant_id.strip(),
+            merchant_name=merchant_name.strip(),
+            amount=kobo,
+            currency="NGN",
+            due_at=now + timedelta(hours=ahead),
+            sent_at=now,
+            status="sent",
+        )
+    )
+    db.commit()
+    return RedirectResponse("/cards?notice=" + quote("Debit notice sent for " + merchant_name.strip() + "."), status_code=303)
+
+
+@router.post("/cards/notices/{notice_id}/cancel")
+def cancel_notice_form(notice_id: int, request: Request, db: Session = Depends(get_db)):
+    notice = db.get(DebitNotice, notice_id)
+    if notice is None:
+        return RedirectResponse("/cards?notice=" + quote("Notice not found."), status_code=303)
+    card = db.scalar(select(CardToken).where(CardToken.token == notice.card_token))
+    if card is not None and viewer_bank(request) is not None and card.bank_id != viewer_bank(request):
+        return RedirectResponse("/cards?notice=" + quote("Notice not found."), status_code=303)
+    if notice.status != "cancelled":
+        notice.status = "cancelled"
+        notice.cancelled_at = utcnow()
+        db.commit()
+    return RedirectResponse("/cards?notice=" + quote("Notice cancelled. The next charge from this merchant will be declined."), status_code=303)
+
+
+@router.post("/cards/{token}/block-merchant")
+def block_merchant_form(token: str, request: Request, merchant_id: str = Form(...), db: Session = Depends(get_db)):
+    card = db.scalar(select(CardToken).where(CardToken.token == token))
+    if card is None or (viewer_bank(request) is not None and card.bank_id != viewer_bank(request)):
+        return RedirectResponse("/cards?notice=" + quote("Card not found."), status_code=303)
+    merchant_id = merchant_id.strip()
+    if not merchant_id:
+        return RedirectResponse("/cards?notice=" + quote("Enter a merchant id to block."), status_code=303)
+    row = db.scalar(
+        select(CardMerchantBlock).where(
+            CardMerchantBlock.card_token == token, CardMerchantBlock.merchant_id == merchant_id
+        )
+    )
+    if row is None:
+        db.add(CardMerchantBlock(card_token=token, merchant_id=merchant_id, reason="blocked by card holder", bank_id=card.bank_id))
+        db.commit()
+    return RedirectResponse("/cards?notice=" + quote("Merchant " + merchant_id + " blocked on this card only."), status_code=303)
 
 
 @router.get("/sandbox", response_class=HTMLResponse)
