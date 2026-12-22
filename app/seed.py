@@ -14,10 +14,29 @@ from .db import Base, get_engine, get_session_factory
 
 
 def ensure_schema() -> None:
-    tables = set(inspect(get_engine()).get_table_names())
+    """Create missing tables and add missing nullable columns.
+
+    A hosted database keeps its rows between deploys, so a new column on an
+    existing table needs an ALTER TABLE. Alembic does this on an install;
+    this keeps a serverless host in step on cold start.
+    """
+    engine = get_engine()
+    tables = set(inspect(engine).get_table_names())
     wanted = set(Base.metadata.tables.keys())
     if not wanted.issubset(tables):
-        Base.metadata.create_all(get_engine())
+        Base.metadata.create_all(engine)
+        tables = set(inspect(engine).get_table_names())
+    inspector = inspect(engine)
+    for name, table in Base.metadata.tables.items():
+        if name not in tables:
+            continue
+        existing = {column["name"] for column in inspector.get_columns(name)}
+        for column in table.columns:
+            if column.name in existing or not column.nullable:
+                continue
+            type_sql = column.type.compile(engine.dialect)
+            with engine.begin() as conn:
+                conn.exec_driver_sql(f"ALTER TABLE {name} ADD COLUMN {column.name} {type_sql}")
 
 
 def seed() -> tuple[int, int]:
