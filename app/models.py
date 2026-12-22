@@ -32,6 +32,10 @@ class CardToken(Base):
     status = Column(String(16), nullable=False, default="active")
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     frozen_at = Column(DateTime(timezone=True), nullable=True)
+    # A code the officer hands to the card holder for the self-service page.
+    # Only the hash is kept, so the table never gives the code up.
+    holder_code_hash = Column(String(128), nullable=True)
+    holder_code_set_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class Mandate(Base):
