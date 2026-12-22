@@ -218,24 +218,9 @@ def authorise(db: Session, charge: Charge, source: str = "api", bank_id: int | N
             source=source,
             created_at=now,
         )
-        from .audit import digest, last_hash
+        from .audit import append
 
-        record.prev_hash = last_hash(db, bank_id)
-        record.entry_hash = digest(
-            record.prev_hash,
-            [
-                record.mti,
-                record.stan,
-                record.pan_token,
-                record.merchant_id,
-                record.amount,
-                record.decision,
-                ",".join(record.reason_codes or []),
-            ],
-        )
-        db.add(record)
-        db.commit()
-        db.refresh(record)
+        append(db, record, bank_id)
         return Decision(
             decision="APPROVE" if decision == "SHADOW" else decision,
             reason_codes=reasons,
