@@ -229,11 +229,15 @@ def reset_sandbox(db: Session) -> int:
     A visitor can press buttons on the public demo, so the demo can be left in
     any state. This clears what they did and loads the sandbox rows again.
     """
-    from .models import CardToken, DecisionLog, Mandate
+    from .models import CardMerchantBlock, CardToken, DebitNotice, DecisionLog, Mandate
 
     tokens = [token for token, _, _ in SANDBOX_CARDS]
     # the decision log points at a mandate, so it goes first or the database refuses
     for row in db.scalars(select(DecisionLog).where(DecisionLog.pan_token.in_(tokens))).all():
+        db.delete(row)
+    for row in db.scalars(select(DebitNotice).where(DebitNotice.card_token.in_(tokens))).all():
+        db.delete(row)
+    for row in db.scalars(select(CardMerchantBlock).where(CardMerchantBlock.card_token.in_(tokens))).all():
         db.delete(row)
     db.flush()
     removed = 0
