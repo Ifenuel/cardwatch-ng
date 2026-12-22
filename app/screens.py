@@ -1,7 +1,11 @@
 """Server rendered screens. Plain HTML, no front end framework."""
 from __future__ import annotations
 
+import csv
+import io
+import json
 import re
+import secrets
 import time
 
 from datetime import date, datetime, timedelta
@@ -9,13 +13,13 @@ from decimal import Decimal
 from urllib.parse import quote
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Form, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
-from . import csrf, guard
+from . import csrf, evidence, guard
 from .config import get_settings
 from .clock import assess
 from .db import get_db
@@ -25,8 +29,11 @@ from .security import (
     check_password,
     create_api_key,
     end_session,
+    hash_value,
+    read_cookie,
     session_is_valid,
     session_user,
+    sign_cookie,
     start_session,
 )
 from .timeutil import as_utc, utcnow
@@ -97,6 +104,10 @@ templates.env.filters["dt"] = dt
 auth_router = APIRouter(include_in_schema=False)
 
 OPEN_PATHS = {"/login", "/healthz", "/robots.txt", "/sitemap.xml"}
+# The card holder self-service page has its own sign in, so it stays open on an install.
+OPEN_PREFIXES = ("/mycard",)
+HOLDER_COOKIE = "cw_holder"
+HOLDER_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
 class SignInRequired(Exception):
@@ -105,7 +116,7 @@ class SignInRequired(Exception):
 
 def require_officer(request: Request, db: Session = Depends(get_db)):
     """On a bank install, only a signed in officer sees a bank screen."""
-    if request.url.path in OPEN_PATHS:
+    if request.url.path in OPEN_PATHS or request.url.path.startswith(OPEN_PREFIXES):
         return None
     if get_settings().public_demo:
         return None
@@ -460,9 +471,7 @@ def create_mandate_form(
     return RedirectResponse("/guard", status_code=303)
 
 
-@router.get("/cards", response_class=HTMLResponse)
-def cards_page(request: Request, page: int = Query(1, ge=1), db: Session = Depends(get_db)):
-    cookie = _signed_in(request, db)
+def cards_context(request: Request, db: Session, page: int = 1, issued: dict | None = None) -> dict:
     bank_id = viewer_bank(request)
     scope = ~CardToken.token.startswith("tok_visit_")
     if bank_id is not None:
@@ -506,28 +515,46 @@ def cards_page(request: Request, page: int = Query(1, ge=1), db: Session = Depen
             bucket = notices_by_token.setdefault(notice_row.card_token, [])
             if len(bucket) < 4:
                 bucket.append(notice_row)
-    return _render(
-        request,
-        "cards.html",
-        {
-            "page": "cards",
-            "cards": cards,
-            "by_token": by_token,
-            "notices_by_token": notices_by_token,
-            "counts": counts,
-            "total": total,
-            "page_no": page,
-            "pages": pages,
-            "per_card": MANDATES_PER_CARD,
-            "notice": request.query_params.get("notice"),
-            "all_mandates": db.scalar(
-                select(func.count()).select_from(Mandate)
-                if bank_id is None
-                else select(func.count()).select_from(Mandate).where(Mandate.bank_id == bank_id)
-            ) or 0,
-        },
-        cookie,
-    )
+    return {
+        "page": "cards",
+        "cards": cards,
+        "by_token": by_token,
+        "notices_by_token": notices_by_token,
+        "counts": counts,
+        "total": total,
+        "page_no": page,
+        "pages": pages,
+        "per_card": MANDATES_PER_CARD,
+        "notice": request.query_params.get("notice"),
+        "issued": issued,
+        "all_mandates": db.scalar(
+            select(func.count()).select_from(Mandate)
+            if bank_id is None
+            else select(func.count()).select_from(Mandate).where(Mandate.bank_id == bank_id)
+        ) or 0,
+    }
+
+
+@router.get("/cards", response_class=HTMLResponse)
+def cards_page(request: Request, page: int = Query(1, ge=1), db: Session = Depends(get_db)):
+    cookie = _signed_in(request, db)
+    return _render(request, "cards.html", cards_context(request, db, page), cookie)
+
+
+@router.post("/cards/{token}/holder-code", response_class=HTMLResponse)
+def issue_holder_code(token: str, request: Request, db: Session = Depends(get_db)):
+    """Make a new sign-in code for the card holder. It is shown once and stored hashed."""
+    cookie = _signed_in(request, db)
+    card = db.scalar(select(CardToken).where(CardToken.token == token))
+    if card is None or (viewer_bank(request) is not None and card.bank_id != viewer_bank(request)):
+        return RedirectResponse("/cards?notice=" + quote("Card not found."), status_code=303)
+    code = "".join(secrets.choice(HOLDER_CODE_ALPHABET) for _ in range(8))
+    code = code[:4] + "-" + code[4:]
+    card.holder_code_hash = hash_value(code)
+    card.holder_code_set_at = utcnow()
+    db.commit()
+    issued = {"token": card.token, "last4": card.last4, "code": code}
+    return _render(request, "cards.html", cards_context(request, db, 1, issued=issued), cookie)
 
 
 @router.post("/cards")
@@ -682,4 +709,272 @@ def sandbox_issue(request: Request, label: str = Form("sandbox"), db: Session = 
         "sandbox.html",
         {"page": "sandbox", "issued": issued, "label": label, "cards": db.scalars(_cards_query(request)).all()},
         cookie,
+    )
+
+
+# --- Card holder self-service -------------------------------------------------
+
+def _holder_card(request: Request, db: Session) -> CardToken | None:
+    """The card that owns this holder cookie, or None."""
+    token = read_cookie(request.cookies.get(HOLDER_COOKIE))
+    if not token:
+        return None
+    card = db.scalar(select(CardToken).where(CardToken.token == token))
+    if card is None or card.holder_code_hash is None:
+        return None
+    return card
+
+
+def _holder_render(request: Request, db: Session, card: CardToken | None, error: str | None = None, status_code: int = 200, set_cookie: str | None = None, clear_cookie: bool = False):
+    context = {"page": "mycard", "card": None, "error": error}
+    if card is not None:
+        notices = db.scalars(
+            select(DebitNotice)
+            .where(DebitNotice.card_token == card.token)
+            .order_by(DebitNotice.id.desc())
+            .limit(12)
+        ).all()
+        decisions = db.scalars(
+            select(DecisionLog)
+            .where(DecisionLog.pan_token == card.token)
+            .order_by(DecisionLog.id.desc())
+            .limit(10)
+        ).all()
+        blocks = db.scalars(
+            select(CardMerchantBlock)
+            .where(CardMerchantBlock.card_token == card.token)
+            .order_by(CardMerchantBlock.id.desc())
+            .limit(20)
+        ).all()
+        context.update({"card": card, "notices": notices, "decisions": decisions, "blocks": blocks})
+    response = templates.TemplateResponse(request=request, name="mycard.html", context=context, status_code=status_code)
+    if set_cookie:
+        response.set_cookie(
+            HOLDER_COOKIE,
+            set_cookie,
+            max_age=60 * 60 * 12,
+            httponly=True,
+            samesite="lax",
+            secure=request.url.scheme == "https",
+            path="/",
+        )
+    if clear_cookie:
+        response.delete_cookie(HOLDER_COOKIE, path="/")
+    return response
+
+
+@router.get("/mycard", response_class=HTMLResponse)
+def mycard_page(request: Request, db: Session = Depends(get_db)):
+    return _holder_render(request, db, _holder_card(request, db))
+
+
+@router.post("/mycard/signin", response_class=HTMLResponse)
+def mycard_signin(
+    request: Request,
+    token: str = Form(""),
+    code: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    """A card holder signs in with the token from their bank and the code the officer gave them."""
+    card = db.scalar(select(CardToken).where(CardToken.token == (token or "").strip()))
+    given = (code or "").strip().upper()
+    good = card is not None and card.holder_code_hash is not None and secrets.compare_digest(hash_value(given), card.holder_code_hash)
+    if not good:
+        time.sleep(0.4)
+        return _holder_render(
+            request,
+            db,
+            None,
+            error="The token or the code is not correct.",
+            status_code=401,
+        )
+    return _holder_render(request, db, card, set_cookie=sign_cookie(card.token), status_code=200)
+
+
+@router.post("/mycard/signout")
+def mycard_signout():
+    response = RedirectResponse("/mycard", status_code=303)
+    response.delete_cookie(HOLDER_COOKIE, path="/")
+    return response
+
+
+@router.post("/mycard/freeze")
+def mycard_freeze(request: Request, db: Session = Depends(get_db)):
+    card = _holder_card(request, db)
+    if card is not None and card.status != "frozen":
+        card.status = "frozen"
+        card.frozen_at = utcnow()
+        db.commit()
+    return RedirectResponse("/mycard", status_code=303)
+
+
+@router.post("/mycard/notices/{notice_id}/cancel")
+def mycard_cancel_notice(notice_id: int, request: Request, db: Session = Depends(get_db)):
+    card = _holder_card(request, db)
+    notice = db.get(DebitNotice, notice_id)
+    if card is not None and notice is not None and notice.card_token == card.token and notice.status != "cancelled":
+        notice.status = "cancelled"
+        notice.cancelled_at = utcnow()
+        db.commit()
+    return RedirectResponse("/mycard", status_code=303)
+
+
+@router.post("/mycard/block-merchant")
+def mycard_block_merchant(request: Request, merchant_id: str = Form(""), db: Session = Depends(get_db)):
+    card = _holder_card(request, db)
+    merchant_id = (merchant_id or "").strip()[:64]
+    if card is not None and merchant_id:
+        row = db.scalar(
+            select(CardMerchantBlock).where(
+                CardMerchantBlock.card_token == card.token, CardMerchantBlock.merchant_id == merchant_id
+            )
+        )
+        if row is None:
+            db.add(CardMerchantBlock(card_token=card.token, merchant_id=merchant_id, reason="blocked by card holder", bank_id=card.bank_id))
+            db.commit()
+    return RedirectResponse("/mycard", status_code=303)
+
+
+# --- Evidence pack ------------------------------------------------------------
+
+@router.get("/evidence", response_class=HTMLResponse)
+def evidence_page(request: Request, db: Session = Depends(get_db)):
+    cookie = _signed_in(request, db)
+    pack = evidence.build_pack(db, viewer_bank(request))
+    return _render(
+        request,
+        "evidence.html",
+        {"page": "evidence", "pack": pack, "verdict": None},
+        cookie,
+    )
+
+
+@router.post("/evidence/verify", response_class=HTMLResponse)
+async def evidence_verify(
+    request: Request,
+    upload: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    """An auditor uploads a pack and this install checks it against its saved records."""
+    cookie = _signed_in(request, db)
+    raw = await upload.read()
+    verdict = None
+    if len(raw) > 2_000_000:
+        verdict = {"ok": False, "detail": "The file is too large to be an evidence pack."}
+    else:
+        try:
+            pack = json.loads(raw.decode("utf-8"))
+        except Exception:
+            verdict = {"ok": False, "detail": "The file is not valid JSON."}
+        else:
+            verdict = evidence.verify_pack(db, pack, viewer_bank(request))
+    pack = evidence.build_pack(db, viewer_bank(request))
+    return _render(request, "evidence.html", {"page": "evidence", "pack": pack, "verdict": verdict}, cookie)
+
+
+@router.get("/evidence/export.json")
+def evidence_json(request: Request, db: Session = Depends(get_db)):
+    pack = evidence.build_pack(db, viewer_bank(request))
+    stamp = utcnow().strftime("%Y%m%d-%H%M%S")
+    return JSONResponse(
+        pack,
+        headers={"Content-Disposition": f'attachment; filename="cardwatch-evidence-{stamp}.json"'},
+    )
+
+
+@router.get("/evidence/export.csv")
+def evidence_csv(request: Request, db: Session = Depends(get_db)):
+    pack = evidence.build_pack(db, viewer_bank(request))
+    out = io.StringIO()
+    writer = csv.writer(out)
+    for row in evidence.csv_rows(pack):
+        writer.writerow(row)
+    stamp = utcnow().strftime("%Y%m%d-%H%M%S")
+    return Response(
+        out.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="cardwatch-evidence-{stamp}.csv"'},
+    )
+
+
+# --- Shadow mode pilot report --------------------------------------------------
+
+def shadow_report(db: Session, bank_id: int | None) -> dict:
+    """What the guard would have declined during a shadow pilot."""
+    scope = select(DecisionLog).where(DecisionLog.decision == "SHADOW")
+    if bank_id is not None:
+        scope = scope.where(DecisionLog.bank_id == bank_id)
+    rows = db.scalars(scope.order_by(DecisionLog.id.desc())).all()
+    by_reason: dict[str, int] = {}
+    by_merchant: dict[str, dict] = {}
+    by_token: dict[str, int] = {}
+    total_amount = 0
+    for row in rows:
+        total_amount += int(row.amount)
+        for code in row.reason_codes or []:
+            by_reason[str(code)] = by_reason.get(str(code), 0) + 1
+        bucket = by_merchant.setdefault(row.merchant_id, {"merchant_id": row.merchant_id, "charges": 0, "amount": 0})
+        bucket["charges"] += 1
+        bucket["amount"] += int(row.amount)
+        by_token[row.pan_token] = by_token.get(row.pan_token, 0) + 1
+    tokens = list(by_token.keys())
+    last4 = {}
+    if tokens:
+        for card in db.scalars(select(CardToken).where(CardToken.token.in_(tokens))).all():
+            last4[card.token] = card.last4
+    by_card = [
+        {"token": token, "last4": last4.get(token, "----"), "charges": count}
+        for token, count in sorted(by_token.items(), key=lambda item: (-item[1], item[0]))[:10]
+    ]
+    return {
+        "shadow_on_now": get_settings().shadow_mode,
+        "total": len(rows),
+        "total_amount_kobo": total_amount,
+        "by_reason": dict(sorted(by_reason.items(), key=lambda item: (-item[1], item[0]))),
+        "by_merchant": sorted(by_merchant.values(), key=lambda item: (-item["amount"], item["merchant_id"]))[:10],
+        "by_card": by_card,
+        "first_at": rows[-1].created_at if rows else None,
+        "last_at": rows[0].created_at if rows else None,
+        "recent": rows[:15],
+    }
+
+
+@router.get("/shadow", response_class=HTMLResponse)
+def shadow_page(request: Request, db: Session = Depends(get_db)):
+    cookie = _signed_in(request, db)
+    report = shadow_report(db, viewer_bank(request))
+    return _render(request, "shadow.html", {"page": "shadow", "report": report}, cookie)
+
+
+@router.get("/shadow/export.csv")
+def shadow_csv(request: Request, db: Session = Depends(get_db)):
+    report = shadow_report(db, viewer_bank(request))
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["what", "key", "count", "amount_naira"])
+    writer.writerow(["total shadow declines", "", report["total"], f"{report['total_amount_kobo'] / 100:.2f}"])
+    for code, count in report["by_reason"].items():
+        writer.writerow(["reason code", code, count, ""])
+    for merchant in report["by_merchant"]:
+        writer.writerow(["merchant", merchant["merchant_id"], merchant["charges"], f"{merchant['amount'] / 100:.2f}"])
+    for card in report["by_card"]:
+        writer.writerow(["card", f"{card['token']} ..{card['last4']}", card["charges"], ""])
+    writer.writerow([])
+    writer.writerow(["created_at", "decision_id", "card_token", "merchant_id", "amount_naira", "reason_codes"])
+    for row in report["recent"]:
+        writer.writerow(
+            [
+                as_utc(row.created_at).isoformat(),
+                row.id,
+                row.pan_token,
+                row.merchant_id,
+                f"{int(row.amount) / 100:.2f}",
+                " ".join(row.reason_codes or []),
+            ]
+        )
+    stamp = utcnow().strftime("%Y%m%d-%H%M%S")
+    return Response(
+        out.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="cardwatch-shadow-pilot-{stamp}.csv"'},
     )
