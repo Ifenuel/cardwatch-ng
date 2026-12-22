@@ -19,7 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .models import Bank, CardToken, DecisionLog, Mandate, MerchantBlock
+from .models import Bank, CardMerchantBlock, CardToken, DebitNotice, DecisionLog, Mandate, MerchantBlock
 from .timeutil import as_utc, utcnow
 from .velocity import get_store
 
@@ -39,6 +39,10 @@ AUTH_FAILED = "AUTH_FAILED"
 AUTH_NOT_ATTEMPTED = "AUTH_NOT_ATTEMPTED"
 SUSPECTED_CARD_TESTING = "SUSPECTED_CARD_TESTING"
 VELOCITY_EXCEEDED = "VELOCITY_EXCEEDED"
+SECOND_FACTOR_MISSING = "SECOND_FACTOR_MISSING"
+NEW_MERCHANT_LIMIT = "NEW_MERCHANT_LIMIT"
+NOTICE_CANCELLED = "NOTICE_CANCELLED"
+NOTICE_AMOUNT_MISMATCH = "NOTICE_AMOUNT_MISMATCH"
 
 REASON_CODES = [
     NO_MANDATE,
@@ -57,9 +61,18 @@ REASON_CODES = [
     AUTH_NOT_ATTEMPTED,
     SUSPECTED_CARD_TESTING,
     VELOCITY_EXCEEDED,
+    SECOND_FACTOR_MISSING,
+    NEW_MERCHANT_LIMIT,
+    NOTICE_CANCELLED,
+    NOTICE_AMOUNT_MISMATCH,
 ]
 
 PERIOD_DAYS = {"daily": 1, "weekly": 7, "monthly": 30, "yearly": 365}
+# Web and other card-not-present messages. These need a fresh second factor.
+CNP_ENTRY_MODES = {"ecom", "web", "cnp", "online", "card_not_present"}
+SECOND_FACTOR_OK = {"Y", "5", "2"}
+# First online payment to a merchant this card has never paid. Above this, ask again.
+NEW_MERCHANT_WEB_CAP_KOBO = 5_000_000  # 50,000 naira
 CARD_WINDOW_SECONDS = 600
 CARD_VELOCITY_LIMIT = 5
 # The sandbox is a place to press buttons many times in a row, so its demo cards
@@ -114,22 +127,38 @@ def _mandate_failure(db: Session, mandate: Mandate, charge: Charge, now: datetim
         return MANDATE_EXPIRED
     if mandate.status == "cancelled":
         return MANDATE_CANCELLED
-    if mandate.notice_sent_at is None:
+    # A named notice, when one exists, is stronger than the timestamp on the mandate.
+    # It fixes the exact amount and the card holder can cancel it in one tap.
+    notice = db.scalar(
+        select(DebitNotice)
+        .where(DebitNotice.card_token == charge.pan_token, DebitNotice.merchant_id == charge.merchant_id)
+        .order_by(DebitNotice.id.desc())
+        .limit(1)
+    )
+    if notice is not None:
+        if notice.status == "cancelled":
+            return NOTICE_CANCELLED
+        if notice.amount != charge.amount:
+            return NOTICE_AMOUNT_MISMATCH
+        if (now - as_utc(notice.sent_at)) < timedelta(hours=24):
+            return NOTICE_TOO_LATE
+    elif mandate.notice_sent_at is None:
         return NOTICE_NOT_SENT
     if mandate.terms_hash is None:
         # No record of the words the cardholder agreed to.
         return NO_CONSENT_RECORD
-    # A repeat charge needs a notice sent at least 24 hours before it.
-    prior = db.scalar(
-        select(func.count(DecisionLog.id)).where(
-            DecisionLog.matched_mandate_id == mandate.id,
-            DecisionLog.decision == "APPROVE",
-        )
-    ) or 0
-    if prior:
-        noticed = as_utc(mandate.notice_sent_at)
-        if (now - noticed) < timedelta(hours=24):
-            return NOTICE_TOO_LATE
+    # A repeat charge without a named notice needs a notice timestamp at least 24 hours old.
+    if notice is None:
+        prior = db.scalar(
+            select(func.count(DecisionLog.id)).where(
+                DecisionLog.matched_mandate_id == mandate.id,
+                DecisionLog.decision == "APPROVE",
+            )
+        ) or 0
+        if prior:
+            noticed = as_utc(mandate.notice_sent_at)
+            if (now - noticed) < timedelta(hours=24):
+                return NOTICE_TOO_LATE
     if charge.amount > mandate.max_amount:
         return AMOUNT_OVER_CAP
     window = PERIOD_DAYS.get(mandate.period, 30)
@@ -243,8 +272,36 @@ def authorise(db: Session, charge: Charge, source: str = "api", bank_id: int | N
     if blocked is not None:
         reasons.append(MERCHANT_BLOCKED)
         return finish()
+    card_blocked = db.scalar(
+        select(CardMerchantBlock).where(
+            CardMerchantBlock.card_token == charge.pan_token,
+            CardMerchantBlock.merchant_id == charge.merchant_id,
+        )
+    )
+    if card_blocked is not None:
+        reasons.append(MERCHANT_BLOCKED)
+        return finish()
 
     mit = is_merchant_initiated(charge.mit_indicator)
+    entry = (charge.entry_mode or "").strip().lower()
+    if not mit and entry in CNP_ENTRY_MODES:
+        step = (charge.three_ds or "").strip().upper()
+        if step not in SECOND_FACTOR_OK:
+            reasons.append(SECOND_FACTOR_MISSING)
+            return finish()
+        # A stolen card with a passed check can still be pushed through a new merchant.
+        prior_cardholder = db.scalar(
+            select(func.count(DecisionLog.id)).where(
+                DecisionLog.pan_token == charge.pan_token,
+                DecisionLog.merchant_id == charge.merchant_id,
+                DecisionLog.decision == "APPROVE",
+                DecisionLog.mit_indicator == "CIT",
+            )
+        ) or 0
+        if prior_cardholder == 0 and charge.amount > NEW_MERCHANT_WEB_CAP_KOBO:
+            reasons.append(NEW_MERCHANT_LIMIT)
+            return finish()
+
     store = get_store()
     counters_ok = store.available
 
