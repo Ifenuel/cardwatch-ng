@@ -12,6 +12,9 @@ from sqlalchemy import inspect
 from .data import ensure_sandbox, load_all
 from .db import Base, get_engine, get_session_factory
 
+# Tables whose rows come only from data/*.csv and can be built again.
+REFERENCE_TABLES = {"cases", "complaint_stat"}
+
 
 def ensure_schema() -> None:
     """Create missing tables and add missing nullable columns.
@@ -31,10 +34,25 @@ def ensure_schema() -> None:
         if name not in tables:
             continue
         existing = {column["name"] for column in inspector.get_columns(name)}
+        missing_required = [
+            column.name
+            for column in table.columns
+            if column.name not in existing and not column.nullable and not column.primary_key
+        ]
+        if missing_required and name in REFERENCE_TABLES:
+            # These two tables only hold rows loaded from data/*.csv. A table
+            # with another shape cannot serve them, so build it again and let
+            # seed() fill it from the files.
+            print(f"schema: rebuilding {name}, missing columns {missing_required}")
+            table.drop(engine)
+            table.create(engine)
+            inspector = inspect(engine)
+            continue
         for column in table.columns:
             if column.name in existing or not column.nullable:
                 continue
             type_sql = column.type.compile(engine.dialect)
+            print(f"schema: adding {name}.{column.name}")
             with engine.begin() as conn:
                 conn.exec_driver_sql(f"ALTER TABLE {name} ADD COLUMN {column.name} {type_sql}")
 
