@@ -218,8 +218,28 @@ def test_evidence_csv_export_lists_the_facts(browser, loaded):
     answer = browser.get("/evidence/export.csv")
     assert answer.status_code == 200
     assert "text/csv" in answer.headers["content-type"]
-    assert "cardwatch evidence pack" in answer.text
-    assert "rows digest" in answer.text
+    assert "CardWatch NG - Evidence pack" in answer.text
+    assert "Document details" in answer.text
+    assert "Record integrity" in answer.text
+    assert "rows digest" in answer.text.lower()
+    assert "Pack signature" in answer.text
+
+
+def test_evidence_pdf_export_is_a_branded_document(browser, loaded):
+    answer = browser.get("/evidence/export.pdf")
+    assert answer.status_code == 200
+    assert answer.headers["content-type"] == "application/pdf"
+    assert "attachment" in answer.headers["content-disposition"]
+    assert answer.content[:5] == b"%PDF-"
+    assert len(answer.content) > 4000
+
+
+def test_shadow_pdf_export_is_a_branded_document(browser, loaded):
+    answer = browser.get("/shadow/export.pdf")
+    assert answer.status_code == 200
+    assert answer.headers["content-type"] == "application/pdf"
+    assert answer.content[:5] == b"%PDF-"
+    assert len(answer.content) > 3000
 
 
 def test_shadow_report_counts_what_shadow_mode_recorded(browser, loaded, monkeypatch):
@@ -241,8 +261,10 @@ def test_shadow_report_counts_what_shadow_mode_recorded(browser, loaded, monkeyp
         assert "NO_MANDATE" in page
         report = browser.get("/shadow/export.csv")
         assert report.status_code == 200
-        assert "total shadow declines" in report.text
+        assert "CardWatch NG - Shadow pilot report" in report.text
+        assert "Would-be declines" in report.text
         assert "MRCH-SHADOW" in report.text
+        assert "NO_MANDATE" in report.text
     finally:
         monkeypatch.delenv("SHADOW_MODE", raising=False)
         reset_settings_cache()
