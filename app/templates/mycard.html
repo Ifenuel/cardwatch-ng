@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}My card | CardWatch NG{% endblock %}
+{% block content %}
+<section class="head">
+  <p class="eyebrow">Card holder self-service</p>
+  {% if card %}
+  <h1>Card ending {{ card.last4 }}.</h1>
+  <p class="lede">See every debit notice before it is charged. Cancel one, freeze the card, or block one merchant while the card keeps working everywhere else.</p>
+  {% else %}
+  <h1>See and stop debits on your card.</h1>
+  <p class="lede">Enter the card token from your bank and the sign-in code the bank gave you. The card number is never asked for.</p>
+  {% endif %}
+</section>
+
+{% if not card %}
+  {% if error %}
+  <p class="note" role="alert">{{ error }}</p>
+  {% endif %}
+  <form class="scene" method="post" action="/mycard/signin">
+    <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+    <label for="token">Card token</label>
+    <input id="token" name="token" autocomplete="username" required maxlength="64" placeholder="tok_bank_0017">
+    <label for="code">Sign-in code</label>
+    <input id="code" name="code" autocomplete="one-time-code" required maxlength="16" placeholder="ABCD-2345">
+    <button class="action" type="submit">Sign in</button>
+  </form>
+  <p class="mono-note">The code comes from your bank. If you do not have one, ask the bank that issued the card.</p>
+{% else %}
+  <section class="records">
+    <div class="rec static">
+      <div class="rec-head">
+        <span class="rec-title">{{ card.token }} <span class="muted">••{{ card.last4 }}</span></span>
+        <span class="status {{ card.status }}">{{ card.status }}</span>
+      </div>
+      <div class="rec-meta">
+        <span>{% if card.status == "frozen" %}Every charge on this card is declined.{% else %}The card is active.{% endif %}</span>
+        <span>{{ card.customer_id or "not stated" }}</span>
+      </div>
+      <div class="rec-foot">
+        {% if card.status != "frozen" %}
+        <form method="post" action="/mycard/freeze">
+          <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+          <button class="linkbtn" type="submit">Freeze this card</button>
+        </form>
+        {% endif %}
+        <form method="post" action="/mycard/signout">
+          <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+          <button class="linkbtn" type="submit">Sign out</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <h2>Debit notices</h2>
+      <span class="mono-note">cancel one and the next charge is declined</span>
+    </div>
+    {% if notices %}
+    <div class="subrecords">
+      {% for notice in notices %}
+      <div class="subrec">
+        <div class="rec-head">
+          <span class="rec-title">{{ notice.merchant_name }} <span class="muted">{{ notice.merchant_id }}</span></span>
+          <span class="rec-amount mono">{{ notice.amount | naira_kobo }}</span>
+        </div>
+        <div class="rec-meta">
+          <span>due {{ notice.due_at | dt }}</span>
+          <span>sent {{ notice.sent_at | dt }}</span>
+          <span class="status {{ notice.status }}">{{ notice.status }}</span>
+        </div>
+        {% if notice.status == "sent" %}
+        <form method="post" action="/mycard/notices/{{ notice.id }}/cancel">
+          <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+          <button class="linkbtn" type="submit">Cancel this debit</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="mono-note">No debit notice has been sent for this card.</p>
+    {% endif %}
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <h2>Block one merchant</h2>
+      <span class="mono-note">this card only</span>
+    </div>
+    <form method="post" action="/mycard/block-merchant" class="row">
+      <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+      <label>Merchant id <input name="merchant_id" required maxlength="64" placeholder="MRCH-WEB-PUR"></label>
+      <button class="action" type="submit">Block this merchant</button>
+    </form>
+    {% if blocks %}
+    <div class="subrecords">
+      {% for block in blocks %}
+      <div class="subrec">
+        <div class="rec-meta">
+          <span>{{ block.merchant_id }}</span>
+          <span>{{ block.reason or "blocked" }}</span>
+          <span>{{ block.created_at | dt }}</span>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <h2>Last charges on this card</h2>
+      <span class="mono-note">newest first</span>
+    </div>
+    {% if decisions %}
+    <div class="subrecords">
+      {% for row in decisions %}
+      <div class="subrec">
+        <div class="rec-head">
+          <span class="rec-title">{{ row.merchant_id }} <span class="muted">{{ row.mit_indicator }}</span></span>
+          <span class="rec-amount mono">{{ row.amount | naira_kobo }}</span>
+        </div>
+        <div class="rec-meta">
+          <span>{{ row.created_at | dt }}</span>
+          <span class="status {{ 'approve' if row.decision == 'APPROVE' else 'decline' if row.decision == 'DECLINE' else 'pending' }}">{{ row.decision }}</span>
+          <span class="mono-note">{{ (row.reason_codes or []) | join(" ") or "no reason code" }}</span>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="mono-note">No charge has reached this card yet.</p>
+    {% endif %}
+  </section>
+{% endif %}
+{% endblock %}
