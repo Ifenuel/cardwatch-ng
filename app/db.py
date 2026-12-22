@@ -36,11 +36,17 @@ def get_engine():
     if _engine is None:
         url = get_settings().database_url
         if url.startswith("sqlite"):
+            extra = {}
+            if url not in {"sqlite://", "sqlite:///:memory:"}:
+                # A local file connection is cheap, so the fallback allows the
+                # concurrency the guard thread pool can hand it.
+                extra = {"pool_size": 20, "max_overflow": 40, "pool_timeout": 15}
             _engine = create_engine(
                 url,
                 future=True,
                 pool_pre_ping=True,
                 connect_args={"check_same_thread": False, "timeout": 10},
+                **extra,
             )
 
             @event.listens_for(_engine, "connect")
