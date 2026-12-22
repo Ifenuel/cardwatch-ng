@@ -126,13 +126,11 @@ def run(base_url: str, key: str | None) -> int:
 
     # 9. Stored script text is escaped on every page that shows it.
     xss = '<script>alert("xss")</script>'
-    client.get("/cards")
     page = client.get("/cards").text
     token = csrf_from(page)
-    target = "tok_attack_xss_001"
-    client.post("/cards", data={"csrf_token": token, "token": target, "last4": "9999"})
+    # Use a sandbox card, so the sandbox reset clears this notice again.
     client.post(
-        f"/cards/{target}/notices",
+        "/cards/tok_sandbox_1881/notices",
         data={"csrf_token": token, "merchant_id": "MRCH-XSS", "merchant_name": xss, "amount": "5000", "hours": "48"},
     )
     answer = client.get("/cards")
