@@ -84,6 +84,13 @@ would hide that.
 **Server rendered HTML.** No build step, no client framework, no JavaScript needed for
 the core screens. It keeps the app small and makes every screen readable as HTML.
 
+## Card holder page, evidence pack and shadow report
+
+- `/mycard` is a separate sign in: card token plus an 8 character code the officer makes on `/cards`. Only the code hash is stored. The holder cookie is a signed card token, so it opens one card only. A holder can cancel a named notice, freeze the card, block one merchant and read the last charges. Each action changes the same rows the guard reads, so the next charge sees it.
+- `/evidence` builds a pack from the saved rows: totals, reason code counts, the chain walk, a digest over every decision row and the readiness checks. The pack is signed with HMAC over its canonical JSON. `/evidence/verify` checks the signature and rebuilds the row digest from the database.
+- `/shadow` reads the rows the guard saved with decision `SHADOW` while `SHADOW_MODE` was on. It groups them by reason code, merchant and card, and exports CSV.
+- `CardToken.holder_code_hash` is the only new column (migration 0010).
+
 ## Data
 
 - `data/cases.csv` documented disputes, one row per case.
