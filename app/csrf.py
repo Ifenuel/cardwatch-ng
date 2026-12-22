@@ -20,7 +20,8 @@ def token_for(value: str | None) -> str:
 
 
 def token(request) -> str:
-    return token_for(request.cookies.get(SESSION_COOKIE))
+    value = request.cookies.get(SESSION_COOKIE) or getattr(request.state, "new_session_cookie", None)
+    return token_for(value)
 
 
 def is_valid(request, given: str | None) -> bool:
