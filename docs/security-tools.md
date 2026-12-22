@@ -5,8 +5,9 @@ the same checks and get the same answers.
 
 ## What runs on every change
 
-`python -m pytest` runs 134 tests. They cover the guard decisions, the amount limit, the
-screens, the API, the forms, the sign-in and the bank isolation. A failure stops the release.
+`python -m pytest` runs the full suite. They cover the guard decisions, the amount limit, the
+screens, the API, the forms, the sign-in, the bank isolation, the card holder page, the
+evidence pack and the shadow report. A failure stops the release.
 
 `sh tools/security_scan.sh` runs two tools:
 
@@ -14,6 +15,15 @@ screens, the API, the forms, the sign-in and the bank isolation. A failure stops
   secrets, bare excepts. Current result: 0 high, 0 medium, 2 low.
 - **OSV** checks every pinned package in `requirements.txt` against the public vulnerability
   database. Current result: 0 advisories across 10 packages.
+
+`python3 scripts/attack_scan.py` sends hostile requests to a running host: missing and wrong
+API keys, a missing form token, SQL injection and script payloads, a forged holder cookie,
+hidden paths, wrong methods, bad amounts, bad ISO 8583 input and a changed evidence pack.
+It prints PASS or FAIL for each check and exits non zero on a failure.
+
+`python3 scripts/restore_drill.py` backs up a SQLite database, restores it over the live
+file and checks the decision count, card count, chain result and readiness checks against
+the state before the drill.
 
 ## What I ran against the live site
 
