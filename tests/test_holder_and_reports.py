@@ -254,3 +254,25 @@ def test_shadow_report_is_empty_and_says_so_when_off(browser, loaded):
     text = page.text
     assert "Shadow mode is off" in text
     assert "No shadow record" in text
+
+
+def test_sandbox_reset_keeps_the_chain_intact(browser, loaded):
+    from app.audit import verify
+    from app.data import reset_sandbox
+
+    with loaded() as db:
+        guard.authorise(db, guard.Charge("0100", "000400", "tok_sandbox_4242", "MRCH-STREAM", 250_000, "NGN", "ecom", "MIT"), source="test")
+        assert verify(db)[0] is True
+        reset_sandbox(db)
+        ok, rows = verify(db)
+        assert ok is True
+        # Only real cards remain in the chain after the demo rows are cleared.
+        assert rows == 0
+
+
+def test_public_demo_readiness_passes_with_no_bank_row(browser, loaded):
+    from app import readiness
+
+    with loaded() as db:
+        checks = {check["name"]: check for check in readiness.run(db)}
+        assert checks["A bank exists"]["ok"] is True
