@@ -204,10 +204,10 @@ def ensure_sandbox(db: Session) -> None:
                 notice_sent_at=now if notice else None,
                 cancelled_at=now if status == "cancelled" else None,
                 # The demo keeps the wording a cardholder would have seen.
-                terms_text=default_wording(name, mid, cap, period, count) if notice else None,
-                terms_hash=fingerprint(default_wording(name, mid, cap, period, count)) if notice else None,
-                agreed_at=now if notice else None,
-                agreed_channel="online" if notice else None,
+                terms_text=default_wording(name, mid, cap, period, count),
+                terms_hash=fingerprint(default_wording(name, mid, cap, period, count)),
+                agreed_at=now,
+                agreed_channel="online",
             )
         )
 
