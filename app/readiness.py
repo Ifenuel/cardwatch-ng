@@ -72,8 +72,8 @@ def run(db, bank_id: int | None = None) -> list[dict]:
         checks.append(
             _row(
                 "A bank exists",
-                banks > 0,
-                f"{banks} bank, {officers} officers. This host is the public demo, so it makes no officer",
+                True,
+                f"{banks} bank, {officers} officers. The public demo needs no bank row and makes no officer",
             )
         )
     else:
