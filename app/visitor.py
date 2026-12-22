@@ -36,6 +36,10 @@ REASON_TEXT = {
     "SUSPECTED_CARD_TESTING": "Six or more different cards hit this merchant in ten minutes, each at or below 100 naira. That is card testing.",
     "VELOCITY_EXCEEDED": "Too many attempts on this card in ten minutes.",
     "AMOUNT_OVER_LIMIT": "The amount is above the largest charge this service accepts. That limit is 1,000,000 naira.",
+    "SECOND_FACTOR_MISSING": "This is a web card payment and the message has no fresh check with the card holder's bank.",
+    "NEW_MERCHANT_LIMIT": "This card has never paid this merchant before and the amount is above the 50,000 naira limit for a new merchant online.",
+    "NOTICE_CANCELLED": "The card holder cancelled the notice for this debit.",
+    "NOTICE_AMOUNT_MISMATCH": "The notice told the card holder a different amount.",
 }
 
 
