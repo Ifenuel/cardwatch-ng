@@ -1,7 +1,7 @@
 """The guard and desk API, version 1."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
@@ -9,12 +9,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import guard
+from . import guard, iso8583
 from .clock import assess
 from .db import get_db
 from .letters import build_letter
 from .consent import default_wording, fingerprint
-from .models import ApiKey, CardToken, Case, DecisionLog, Mandate, MerchantBlock
+from .models import ApiKey, CardMerchantBlock, CardToken, Case, DebitNotice, DecisionLog, Mandate, MerchantBlock
 from .security import (
     COOKIE_NAME,
     api_key_from_request,
@@ -56,6 +56,19 @@ class MandateIn(BaseModel):
 
 class BlockIn(BaseModel):
     reason: str | None = None
+
+
+class NoticeIn(BaseModel):
+    card_token: str
+    merchant_id: str
+    merchant_name: str
+    amount: int = Field(gt=0, description="amount in kobo")
+    currency: str = "NGN"
+    due_at: datetime
+
+
+class IsoIn(BaseModel):
+    message_hex: str = Field(description="the full ISO 8583 message as hex")
 
 
 class KeyIn(BaseModel):
@@ -276,6 +289,147 @@ def block_merchant(
         db.add(row)
         db.commit()
     return {"merchant_id": merchant_id, "blocked": True}
+
+
+@router.post("/cards/{token}/merchants/{merchant_id}/block")
+def block_merchant_on_card(
+    token: str,
+    merchant_id: str,
+    payload: BlockIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    x_api_key: str | None = Header(default=None),
+):
+    """Block one merchant on one card. The card keeps working everywhere else."""
+    caller(request, x_api_key, db)
+    card = db.scalar(select(CardToken).where(CardToken.token == token))
+    if card is None:
+        raise HTTPException(status_code=404, detail="card token not found")
+    row = db.scalar(
+        select(CardMerchantBlock).where(
+            CardMerchantBlock.card_token == token, CardMerchantBlock.merchant_id == merchant_id
+        )
+    )
+    if row is None:
+        row = CardMerchantBlock(
+            card_token=token, merchant_id=merchant_id, reason=payload.reason, bank_id=card.bank_id
+        )
+        db.add(row)
+        db.commit()
+    return {"card_token": token, "merchant_id": merchant_id, "blocked": True}
+
+
+def notice_payload(notice: DebitNotice) -> dict:
+    return {
+        "id": notice.id,
+        "card_token": notice.card_token,
+        "merchant_id": notice.merchant_id,
+        "merchant_name": notice.merchant_name,
+        "amount": notice.amount,
+        "currency": notice.currency,
+        "due_at": as_utc(notice.due_at).isoformat(),
+        "sent_at": as_utc(notice.sent_at).isoformat(),
+        "status": notice.status,
+        "cancelled_at": as_utc(notice.cancelled_at).isoformat() if notice.cancelled_at else None,
+    }
+
+
+@router.post("/notices", status_code=201)
+def create_notice(
+    payload: NoticeIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    x_api_key: str | None = Header(default=None),
+):
+    """Send the card holder a notice before a saved card debit."""
+    caller(request, x_api_key, db)
+    card = db.scalar(select(CardToken).where(CardToken.token == payload.card_token))
+    if card is None:
+        raise HTTPException(status_code=404, detail="card token not found")
+    if card.status != "active":
+        raise HTTPException(status_code=409, detail="card is not active")
+    now = utcnow()
+    due = as_utc(payload.due_at)
+    if due < now + timedelta(hours=24):
+        raise HTTPException(status_code=422, detail="a notice must be sent at least 24 hours before the debit")
+    notice = DebitNotice(
+        bank_id=card.bank_id,
+        card_token=card.token,
+        merchant_id=payload.merchant_id,
+        merchant_name=payload.merchant_name,
+        amount=payload.amount,
+        currency=(payload.currency or "NGN")[:3],
+        due_at=due,
+        sent_at=now,
+        status="sent",
+    )
+    db.add(notice)
+    db.commit()
+    db.refresh(notice)
+    return notice_payload(notice)
+
+
+@router.get("/notices")
+def list_notices(
+    request: Request,
+    card_token: str | None = None,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    x_api_key: str | None = Header(default=None),
+):
+    caller(request, x_api_key, db)
+    scope = select(DebitNotice)
+    count = select(func.count()).select_from(DebitNotice)
+    if card_token:
+        scope = scope.where(DebitNotice.card_token == card_token)
+        count = count.where(DebitNotice.card_token == card_token)
+    total = db.scalar(count) or 0
+    rows = db.scalars(scope.order_by(DebitNotice.id.desc()).offset(offset).limit(limit)).all()
+    return {"notices": [notice_payload(row) for row in rows], "total": total, "limit": limit, "offset": offset}
+
+
+@router.post("/notices/{notice_id}/cancel")
+def cancel_notice(
+    notice_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    x_api_key: str | None = Header(default=None),
+):
+    """One tap cancel. The guard will refuse the charge that this notice describes."""
+    caller(request, x_api_key, db)
+    notice = db.get(DebitNotice, notice_id)
+    if notice is None:
+        raise HTTPException(status_code=404, detail="notice not found")
+    if notice.status != "cancelled":
+        notice.status = "cancelled"
+        notice.cancelled_at = utcnow()
+        db.commit()
+    return notice_payload(notice)
+
+
+@router.post("/iso8583")
+def iso8583_authorise(payload: IsoIn, request: Request, db: Session = Depends(get_db)):
+    """Accept an ISO 8583 authorisation request and answer with a 0110 message."""
+    source = caller(request, request.headers.get("x-api-key"), db)
+    try:
+        raw = bytes.fromhex((payload.message_hex or "").replace(" ", "").strip())
+        charge = iso8583.charge_from_iso(raw)
+    except (ValueError, iso8583.IsoError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    decision = guard.authorise(
+        db, charge, source="iso8583" if source == "api_key" else "screen", bank_id=guard.host_bank_id(db)
+    )
+    reply = iso8583.build_response(raw, decision)
+    return {
+        "decision_id": decision.decision_id,
+        "decision": decision.decision,
+        "reason_codes": decision.reason_codes,
+        "matched_mandate_id": decision.matched_mandate_id,
+        "latency_ms": decision.latency_ms,
+        "response_code": iso8583.response_code(decision),
+        "response_hex": reply.hex().upper(),
+    }
 
 
 @router.get("/decisions")
