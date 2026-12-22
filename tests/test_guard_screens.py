@@ -56,7 +56,7 @@ def test_cardholder_tap_is_approved_without_a_mandate(browser):
 
 def test_every_reason_code_has_a_sentence(browser):
     response = browser.get("/guard")
-    assert "Entry mode does not decide the answer" in response.text
+    assert "Entry mode alone does not decide the answer" in response.text
     for token, merchant, amount, mit, entry, decision, codes in SCENES:
         for code in codes:
             assert code in response.text
