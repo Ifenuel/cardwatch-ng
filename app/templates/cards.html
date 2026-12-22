@@ -10,6 +10,13 @@
   {% if notice %}
   <p class="status active banner">{{ notice }}</p>
   {% endif %}
+  {% if issued %}
+  <div class="result" role="status">
+    <p class="eyebrow">Card holder sign-in code for {{ issued.token }} ••{{ issued.last4 }}, shown once</p>
+    <p class="mono key">{{ issued.token }} &nbsp; {{ issued.code }}</p>
+    <p class="mono-note">Give the token and the code to the card holder. The code is stored hashed and cannot be shown again. The card holder uses them on the My card page.</p>
+  </div>
+  {% endif %}
 
 <section class="records">
   {% for card in cards %}
@@ -68,6 +75,14 @@
         <label>Amount in naira <input name="amount" required inputmode="decimal" placeholder="2500"></label>
         <label>Hours of notice <input name="hours" required inputmode="numeric" value="48" min="24"></label>
         <button class="action" type="submit">Send notice</button>
+      </form>
+    </details>
+    <details class="notice-form">
+      <summary>Give the card holder a sign-in code</summary>
+      <form method="post" action="/cards/{{ card.token }}/holder-code" class="row">
+        <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+        <span class="mono-note">The card holder signs in at /mycard to see notices, cancel one, freeze the card or block one merchant. A new code replaces the old one.</span>
+        <button class="action" type="submit">Make a sign-in code</button>
       </form>
     </details>
     <details class="notice-form">
