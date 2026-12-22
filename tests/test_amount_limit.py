@@ -15,7 +15,7 @@ def charge(**overrides):
         merchant_id="MRCH-STREAM",
         amount=250_000,
         currency="NGN",
-        entry_mode="ecom",
+        entry_mode="chip",
         mit_indicator="CIT",
     )
     values.update(overrides)
