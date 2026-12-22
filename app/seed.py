@@ -15,7 +15,8 @@ from .db import Base, get_engine, get_session_factory
 
 def ensure_schema() -> None:
     tables = set(inspect(get_engine()).get_table_names())
-    if "complaint_stat" not in tables or "mandate" not in tables:
+    wanted = set(Base.metadata.tables.keys())
+    if not wanted.issubset(tables):
         Base.metadata.create_all(get_engine())
 
 
