@@ -34,6 +34,50 @@
       </form>
       {% endif %}
     </div>
+    {% set notices = notices_by_token.get(card.token, []) %}
+    {% if notices %}
+    <div class="subrecords">
+      <p class="mono-note">Debit notices sent before a saved card charge.</p>
+      {% for notice in notices %}
+      <div class="subrec">
+        <div class="rec-head">
+          <span class="rec-title">{{ notice.merchant_name }} <span class="muted">{{ notice.merchant_id }}</span></span>
+          <span class="rec-amount mono">{{ notice.amount | naira_kobo }}</span>
+        </div>
+        <div class="rec-meta">
+          <span>due {{ notice.due_at | dt }}</span>
+          <span>sent {{ notice.sent_at | dt }}</span>
+          <span class="status {{ notice.status }}">{{ notice.status }}</span>
+        </div>
+        {% if notice.status == "sent" %}
+        <form method="post" action="/cards/notices/{{ notice.id }}/cancel">
+          <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+          <button class="linkbtn" type="submit">Cancel this debit</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <details class="notice-form">
+      <summary>Send a debit notice on this card</summary>
+      <form method="post" action="/cards/{{ card.token }}/notices" class="row">
+        <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+        <label>Merchant id <input name="merchant_id" required maxlength="64" placeholder="MRCH-NEW"></label>
+        <label>Merchant name <input name="merchant_name" required maxlength="120" placeholder="New Shop"></label>
+        <label>Amount in naira <input name="amount" required inputmode="decimal" placeholder="2500"></label>
+        <label>Hours until charge <input name="hours" required inputmode="numeric" value="48" min="24"></label>
+        <button class="action" type="submit">Send notice</button>
+      </form>
+    </details>
+    <details class="notice-form">
+      <summary>Block one merchant on this card</summary>
+      <form method="post" action="/cards/{{ card.token }}/block-merchant" class="row">
+        <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+        <label>Merchant id <input name="merchant_id" required maxlength="64" placeholder="MRCH-WEB-PUR"></label>
+        <button class="action" type="submit">Block merchant</button>
+      </form>
+    </details>
     {% if by_token.get(card.token) %}
     <div class="subrecords">
       {% for mandate in by_token.get(card.token) %}
