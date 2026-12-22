@@ -11,7 +11,11 @@
 (function(){
     var KEY = "cw-notice";
     var PATTERNS = [
+      [/^\/cards$/, "Card added. It is on the list now."],
       [/^\/cards\/[^/]+\/freeze$/, "Freeze sent. The card is frozen now."],
+      [/^\/cards\/[^/]+\/notices$/, "Debit notice sent. The next charge must match its amount."],
+      [/^\/cards\/notices\/\d+\/cancel$/, "Notice cancelled. The next charge from this merchant will be declined."],
+      [/^\/cards\/[^/]+\/block-merchant$/, "Merchant blocked on this card only."],
       [/^\/guard\/mandates\/\d+\/cancel$/, "Mandate cancelled. A cancelled mandate cannot be charged again."],
       [/^\/guard\/mandates$/, "Mandate created. It is in the list below."],
       [/^\/sandbox$/, "Key issued. Copy it now. It is shown once."],
