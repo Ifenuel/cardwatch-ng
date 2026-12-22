@@ -7,10 +7,15 @@ to an auditor that the log was not edited.
 from __future__ import annotations
 
 import hashlib
+import threading
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 GENESIS = "0" * 64
+# One writer at a time in this process. On Postgres the advisory lock covers
+# other instances that share the database.
+_APPEND_LOCK = threading.Lock()
+CHAIN_LOCK_KEY = 730202612
 
 
 def digest(prev_hash: str | None, parts: list[str]) -> str:
@@ -58,6 +63,33 @@ def verify(db, bank_id: int | None = None) -> tuple[bool, int]:
     """Walk the chain and count the rows. A single broken link fails the walk."""
     ok, walked, _broken = walk(db, bank_id)
     return ok, walked
+
+
+def append(db, record, chain_bank_id: int | None) -> None:
+    """Put one decision at the end of the chain and commit it.
+
+    The read of the last hash and the insert happen under one lock, so two
+    charges arriving together cannot both claim the same row before them.
+    """
+    with _APPEND_LOCK:
+        if db.bind is not None and db.bind.dialect.name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": CHAIN_LOCK_KEY})
+        record.prev_hash = last_hash(db, chain_bank_id)
+        record.entry_hash = digest(
+            record.prev_hash,
+            [
+                record.mti,
+                record.stan,
+                record.pan_token,
+                record.merchant_id,
+                record.amount,
+                record.decision,
+                ",".join(record.reason_codes or []),
+            ],
+        )
+        db.add(record)
+        db.commit()
+        db.refresh(record)
 
 
 def reseal(db, bank_id: int | None = None) -> int:
