@@ -19,7 +19,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
-from . import csrf, evidence, guard
+from . import csrf, evidence, guard, reports
 from .config import get_settings
 from .clock import assess
 from .db import get_db
@@ -882,18 +882,25 @@ def evidence_json(request: Request, db: Session = Depends(get_db)):
     )
 
 
+@router.get("/evidence/export.pdf")
+def evidence_pdf(request: Request, db: Session = Depends(get_db)):
+    pack = evidence.build_pack(db, viewer_bank(request))
+    stamp = utcnow().strftime("%Y%m%d-%H%M%S")
+    return Response(
+        reports.evidence_pdf(pack),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="cardwatch-evidence-pack-{stamp}.pdf"'},
+    )
+
+
 @router.get("/evidence/export.csv")
 def evidence_csv(request: Request, db: Session = Depends(get_db)):
     pack = evidence.build_pack(db, viewer_bank(request))
-    out = io.StringIO()
-    writer = csv.writer(out)
-    for row in evidence.csv_rows(pack):
-        writer.writerow(row)
     stamp = utcnow().strftime("%Y%m%d-%H%M%S")
     return Response(
-        out.getvalue(),
+        reports.evidence_csv(pack),
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="cardwatch-evidence-{stamp}.csv"'},
+        headers={"Content-Disposition": f'attachment; filename="cardwatch-evidence-pack-{stamp}.csv"'},
     )
 
 
@@ -946,35 +953,24 @@ def shadow_page(request: Request, db: Session = Depends(get_db)):
     return _render(request, "shadow.html", {"page": "shadow", "report": report}, cookie)
 
 
+@router.get("/shadow/export.pdf")
+def shadow_pdf(request: Request, db: Session = Depends(get_db)):
+    report = shadow_report(db, viewer_bank(request))
+    now = utcnow()
+    stamp = now.strftime("%Y%m%d-%H%M%S")
+    return Response(
+        reports.shadow_pdf(report, now),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="cardwatch-shadow-pilot-{stamp}.pdf"'},
+    )
+
+
 @router.get("/shadow/export.csv")
 def shadow_csv(request: Request, db: Session = Depends(get_db)):
     report = shadow_report(db, viewer_bank(request))
-    out = io.StringIO()
-    writer = csv.writer(out)
-    writer.writerow(["what", "key", "count", "amount_naira"])
-    writer.writerow(["total shadow declines", "", report["total"], f"{report['total_amount_kobo'] / 100:.2f}"])
-    for code, count in report["by_reason"].items():
-        writer.writerow(["reason code", code, count, ""])
-    for merchant in report["by_merchant"]:
-        writer.writerow(["merchant", merchant["merchant_id"], merchant["charges"], f"{merchant['amount'] / 100:.2f}"])
-    for card in report["by_card"]:
-        writer.writerow(["card", f"{card['token']} ..{card['last4']}", card["charges"], ""])
-    writer.writerow([])
-    writer.writerow(["created_at", "decision_id", "card_token", "merchant_id", "amount_naira", "reason_codes"])
-    for row in report["recent"]:
-        writer.writerow(
-            [
-                as_utc(row.created_at).isoformat(),
-                row.id,
-                row.pan_token,
-                row.merchant_id,
-                f"{int(row.amount) / 100:.2f}",
-                " ".join(row.reason_codes or []),
-            ]
-        )
     stamp = utcnow().strftime("%Y%m%d-%H%M%S")
     return Response(
-        out.getvalue(),
+        reports.shadow_csv(report, utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="cardwatch-shadow-pilot-{stamp}.csv"'},
     )
