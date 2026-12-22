@@ -10,6 +10,9 @@ No install and no sign in. Open any page on a phone or a laptop:
 - Dispute desk: https://cardwatch-ng.vercel.app/desk
 - Authorisation guard: https://cardwatch-ng.vercel.app/guard
 - Cards and notices: https://cardwatch-ng.vercel.app/cards
+- My card, the card holder page: https://cardwatch-ng.vercel.app/mycard
+- Evidence pack: https://cardwatch-ng.vercel.app/evidence
+- Shadow pilot report: https://cardwatch-ng.vercel.app/shadow
 - Sandbox: https://cardwatch-ng.vercel.app/sandbox
 - Try your own card: https://cardwatch-ng.vercel.app/try
 - Checks page: https://cardwatch-ng.vercel.app/audit
@@ -23,6 +26,9 @@ The API runs under `/v1` on the same address. The screens work in light and dark
 - **Web purchase shield.** A card holder web payment needs a passed 3-D Secure check. A first web payment to a new merchant above 50,000 naira is declined. A card holder can block one merchant on one card while the card keeps working everywhere else.
 - **Named debit notices.** A notice names the merchant and the exact amount before a saved card charge. A card holder can cancel it. The next charge from that merchant is then declined.
 - **Cards page.** Banks and officers can add a card token, freeze a card, send a debit notice, cancel a debit notice, block one merchant on a card and cancel a mandate. Card numbers never enter the system.
+- **Card holder self-service.** An officer makes a sign-in code for one card. The code is shown once and stored hashed. The card holder signs in on `/mycard` with the card token and the code. They see every pending notice, cancel one, freeze the card, block one merchant and read the last charges on the card.
+- **Evidence pack.** `/evidence` builds one signed pack over every decision: totals, reason code counts, the chain walk, the row digest and the readiness checks. Download it as JSON or CSV, and upload a pack on the same page to check its signature and row digest against this install.
+- **Shadow pilot report.** `/shadow` shows what the guard would have declined while `SHADOW_MODE` was on: the count, the naira value, the reason codes, the merchants and the cards. Download it as CSV for a pilot review.
 - **ISO 8583 adapter.** A card switch can send an ISO 8583 0100 request in hex. CardWatch returns a 0110 answer with response code `00` for approved or `05` for declined.
 - **Dispute desk.** CardWatch measures documented complaints against the CBN acknowledgement, resolution and refund deadlines. Each case shows the deadline date, days remaining and whether the stage is met, late, overdue or open.
 - **Shadow mode.** A bank can turn on `SHADOW_MODE` for a pilot. The guard records what it would decline, and lets every charge through.
@@ -113,6 +119,18 @@ API endpoints:
 
 Amounts in API requests are in kobo. List endpoints take `limit` (1 to 200) and `offset` and return the total. A card charge above 1,000,000 naira is refused.
 
+## The card holder page
+
+1. On `/cards`, open "Give the card holder a sign-in code" on a card and press the button. The token and an 8 character code appear once.
+2. The card holder opens `/mycard` and signs in with the token and the code.
+3. The page shows the card state, pending debit notices, the last charges, and the merchants blocked on that card. A wrong token or code gets one answer: not correct.
+
+The code is kept as a hash, so the database never gives it up. A new code replaces the old one. A holder cookie only opens the one card it was made for.
+
+## Evidence pack and checks
+
+The pack carries a signature over its own text and a digest over every decision row. The page checks an uploaded pack twice: the signature must match this install's key, and the saved decision rows must still produce the same digest. A changed field fails the signature. A changed decision row in the log fails the digest.
+
 ## Run it inside your network
 
 ```bash
@@ -145,9 +163,14 @@ Main settings:
 ```bash
 python -m pytest -q
 sh tools/security_scan.sh
+python3 scripts/attack_scan.py --base-url http://127.0.0.1:8000
+python3 scripts/load_new.py --base-url http://127.0.0.1:8000 --concurrency 30 --seconds 15
+python3 scripts/restore_drill.py --database sqlite:///./cardwatch.db
 ```
 
-The test suite covers the guard rules, the web shield, debit notices, ISO 8583, the API, the screens, sign-in, bank isolation and the page limits. CI runs the migrations and the full suite against PostgreSQL and Redis. `tools/security_scan.sh` runs bandit and the OSV dependency check.
+The test suite covers the guard rules, the web shield, debit notices, ISO 8583, the API, the screens, sign-in, bank isolation, the card holder page, the evidence pack, the shadow report and the page limits. CI runs the migrations and the full suite against PostgreSQL and Redis. `tools/security_scan.sh` runs bandit and the OSV dependency check.
+
+`scripts/attack_scan.py` sends hostile requests to a running host: no key, wrong key, bad form token, injection payloads, a forged holder cookie, hidden paths, wrong methods, bad amounts, a changed evidence pack. `scripts/load_new.py` loads the newer endpoints. `scripts/restore_drill.py` backs up a SQLite database with the engine's own backup call, restores it over the live file, and checks the decision count, the card count, the chain and the readiness checks against the state before the drill.
 
 ## Limits
 
