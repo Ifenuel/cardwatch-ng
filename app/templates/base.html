@@ -28,17 +28,20 @@
       <a href="/guard" class="{{ 'on' if page == 'guard' }}">Guard</a>
       <a href="/cards" class="{{ 'on' if page == 'cards' }}">Cards</a>
       <a href="/mycard" class="{{ 'on' if page == 'mycard' }}">My card</a>
+      <a href="/evidence" class="{{ 'on' if page == 'evidence' }}">Evidence</a>
+      <a href="/shadow" class="{{ 'on' if page == 'shadow' }}">Shadow</a>
+      <a href="/audit" class="{{ 'on' if page == 'audit' }}">Checks</a>
       <a href="/sandbox" class="{{ 'on' if page == 'sandbox' }}">Sandbox</a>
       <a href="/try" class="{{ 'on' if page == 'try' }}">Try yours</a>
-      <a href="/audit" class="{{ 'on' if page == 'audit' }}">Checks</a>
       <a href="/install" class="{{ 'on' if page == 'install' }}">Install</a>
       {% if request.state.officer_email %}
-    <form class="signout" method="post" action="/logout">
-      <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
-      <button type="submit">Sign out {{ request.state.officer_email }}</button>
-    </form>
-    {% endif %}
-  </nav>
+      <form class="signout" method="post" action="/logout">
+        <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+        <button type="submit">Sign out {{ request.state.officer_email }}</button>
+      </form>
+      {% endif %}
+      </div>
+    </nav>
   </header>
 
   <main class="page">
