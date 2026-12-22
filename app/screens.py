@@ -195,6 +195,9 @@ def _signed_in(request: Request, db: Session) -> str | None:
 
 
 def _render(request: Request, name: str, context: dict, cookie: str | None, status_code: int = 200):
+    if cookie:
+        # The page carries the token for the session cookie this response sets.
+        request.state.new_session_cookie = cookie
     response = templates.TemplateResponse(request=request, name=name, context=context, status_code=status_code)
     if cookie:
         response.set_cookie(
