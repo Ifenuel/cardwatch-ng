@@ -52,10 +52,18 @@ def run(db, bank_id: int | None = None) -> list[dict]:
     untied = db.scalar(
         select(func.count())
         .select_from(CardToken)
-        .where(CardToken.bank_id.is_(None), ~CardToken.token.startswith("tok_visit_"))
+        .where(
+            CardToken.bank_id.is_(None),
+            ~CardToken.token.startswith("tok_visit_"),
+            ~CardToken.token.startswith("tok_sandbox_"),
+        )
     ) or 0
     checks.append(
-        _row("Every card tied to a bank", untied == 0, f"{untied:,} card{'' if untied == 1 else 's'} with no bank")
+        _row(
+            "Every real card tied to a bank",
+            untied == 0,
+            f"{untied:,} card{'' if untied == 1 else 's'} with no bank. Sandbox cards are not bank cards",
+        )
     )
 
     banks = db.scalar(select(func.count()).select_from(Bank)) or 0
