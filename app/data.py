@@ -248,5 +248,10 @@ def reset_sandbox(db: Session) -> int:
     for token, _last4, status in SANDBOX_CARDS:
         db.query(CardToken).filter(CardToken.token == token).update({"status": status}, synchronize_session=False)
     db.commit()
+    # Removing rows on purpose breaks the chain links after them, so sign the
+    # rest again in order. This is the one place the log is sealed again.
+    from .audit import reseal
+
+    reseal(db)
     ensure_sandbox(db)
     return removed
