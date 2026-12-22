@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Evidence pack | CardWatch NG{% endblock %}
+{% block content %}
+<section class="head">
+  <p class="eyebrow">Evidence pack for an auditor</p>
+  <h1>One signed pack over every decision.</h1>
+  <p class="lede">Download the pack and hand it to an auditor. The pack carries the totals, the reason code counts, the chain walk and every readiness check. A signature and a row digest let this install prove the pack matches its saved records.</p>
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <h2>Download</h2>
+    <span class="mono-note">generated {{ pack.generated_at }}</span>
+  </div>
+  <p class="mono-note">
+    <a class="action" href="/evidence/export.json">Evidence pack (JSON)</a>
+    &nbsp;
+    <a class="action" href="/evidence/export.csv">Summary (CSV)</a>
+  </p>
+</section>
+
+<section class="records">
+  <div class="rec static">
+    <div class="rec-head">
+      <span class="rec-title">Decisions</span>
+      <span class="status {{ 'active' if pack.chain.intact else 'overdue' }}">{{ "chain intact" if pack.chain.intact else "chain broken" }}</span>
+    </div>
+    <div class="rec-meta">
+      <span>{{ "{:,}".format(pack.decisions.total) }} decisions</span>
+      <span>{{ "{:,}".format(pack.decisions.approve) }} approved</span>
+      <span>{{ "{:,}".format(pack.decisions.decline) }} declined</span>
+      <span>{{ "{:,}".format(pack.decisions.shadow) }} shadow</span>
+      <span>{{ pack.decisions.total_amount_kobo | naira_kobo }} total</span>
+      <span>{{ pack.decisions.declined_amount_kobo | naira_kobo }} declined and shadow</span>
+    </div>
+  </div>
+  <div class="rec static">
+    <div class="rec-head">
+      <span class="rec-title">Chain</span>
+      <span class="status {{ 'active' if pack.chain.intact else 'overdue' }}">{{ "pass" if pack.chain.intact else "fail" }}</span>
+    </div>
+    <div class="rec-meta">
+      <span>{{ "{:,}".format(pack.chain.rows) }} rows walked</span>
+      <span>head <span class="mono">{{ (pack.chain.head_hash or "none")[:16] }}</span></span>
+      {% if not pack.chain.intact %}<span>breaks at decision {{ pack.chain.broken_at }}</span>{% endif %}
+    </div>
+  </div>
+  <div class="rec static">
+    <div class="rec-head">
+      <span class="rec-title">Row digest and signature</span>
+      <span class="status active">signed</span>
+    </div>
+    <div class="rec-meta">
+      <span class="mono">rows {{ pack.decisions.rows_digest[:32] }}…</span>
+      <span class="mono">sig {{ pack.signature[:32] }}…</span>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <h2>Declines and shadow records by reason code</h2>
+  </div>
+  {% if pack.decisions.by_reason %}
+  <div class="subrecords">
+    {% for code, count in pack.decisions.by_reason.items() %}
+    <div class="subrec">
+      <div class="rec-meta"><span class="mono">{{ code }}</span><span>{{ count }}</span></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="mono-note">No decline has been recorded on this host yet.</p>
+  {% endif %}
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <h2>Check a pack</h2>
+    <span class="mono-note">upload the JSON file</span>
+  </div>
+  {% if verdict %}
+  <p class="note" role="status"><span class="status {{ 'active' if verdict.ok else 'overdue' }}">{{ "pass" if verdict.ok else "fail" }}</span> {{ verdict.detail }}</p>
+  {% endif %}
+  <form method="post" action="/evidence/verify" enctype="multipart/form-data" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+    <label>Evidence pack file <input type="file" name="upload" accept="application/json,.json" required></label>
+    <button class="action" type="submit">Check the pack</button>
+  </form>
+  <p class="mono-note">The check reads this install's own decisions. A changed pack, or a pack from another install, fails the signature. A changed decision row fails the digest.</p>
+</section>
+
+<section class="note space-top">
+  <h2>Other reports</h2>
+  <p><a class="action" href="/audit">Readiness checks</a> <a class="action" href="/shadow">Shadow pilot report</a></p>
+</section>
+{% endblock %}
