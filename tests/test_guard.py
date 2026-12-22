@@ -58,7 +58,7 @@ def new_mandate(db, **overrides):
 
 
 def test_cardholder_charge_with_a_live_token_is_approved(db, card):
-    decision = guard.authorise(db, charge(mit_indicator="CIT"))
+    decision = guard.authorise(db, charge(mit_indicator="CIT", three_ds="Y"))
     assert decision.decision == "APPROVE"
     assert decision.reason_codes == []
     assert decision.latency_ms >= 0
@@ -142,7 +142,7 @@ def test_token_velocity_is_declined(db, card):
     db.commit()
     for index in range(6):
         last = guard.authorise(
-            db, charge(stan=f"{index:06d}", mit_indicator="CIT", pan_token="tok_bank_velocity")
+            db, charge(stan=f"{index:06d}", mit_indicator="CIT", pan_token="tok_bank_velocity", three_ds="Y")
         )
     assert last.decision == "DECLINE"
     assert guard.VELOCITY_EXCEEDED in last.reason_codes
@@ -164,7 +164,7 @@ def test_many_cards_at_one_merchant_is_card_testing(db, card):
         db.commit()
         last = guard.authorise(
             db,
-            charge(pan_token=token, merchant_id="MRCH-TEST", stan=f"{index:06d}", amount=2_000, mit_indicator="CIT"),
+            charge(pan_token=token, merchant_id="MRCH-TEST", stan=f"{index:06d}", amount=2_000, mit_indicator="CIT", three_ds="Y"),
         )
     assert last.decision == "DECLINE"
     assert guard.SUSPECTED_CARD_TESTING in last.reason_codes
@@ -182,7 +182,7 @@ def test_decisions_are_logged_with_latency_and_reasons(db, card):
 def test_fail_closed_when_the_counter_store_is_unavailable(db, card, monkeypatch):
     monkeypatch.setattr(guard, "get_store", lambda: UnavailableStore())
     merchant_charge = guard.authorise(db, charge())
-    cardholder_charge = guard.authorise(db, charge(mit_indicator="CIT", stan="000002"))
+    cardholder_charge = guard.authorise(db, charge(mit_indicator="CIT", stan="000002", three_ds="Y"))
     assert merchant_charge.decision == "DECLINE"
     assert merchant_charge.reason_codes == [guard.VELOCITY_EXCEEDED]
     assert cardholder_charge.decision == "APPROVE"
