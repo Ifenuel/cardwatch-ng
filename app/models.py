@@ -173,6 +173,43 @@ class MerchantBlock(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class CardMerchantBlock(Base):
+    """A merchant one card holder blocked on one card, without freezing the card."""
+
+    __tablename__ = "card_merchant_block"
+    __table_args__ = (UniqueConstraint("card_token", "merchant_id", name="uq_card_merchant_block"),)
+
+    id = Column(Integer, primary_key=True)
+    bank_id = Column(Integer, ForeignKey("bank.id"), nullable=True, index=True)
+    card_token = Column(String(64), nullable=False, index=True)
+    merchant_id = Column(String(64), nullable=False, index=True)
+    reason = Column(String(200), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class DebitNotice(Base):
+    """A notice sent to the card holder before a saved card debit.
+
+    The notice names the merchant, the exact amount and the day the charge is due.
+    It is sent at least 24 hours before the debit. A cancelled notice blocks the charge.
+    """
+
+    __tablename__ = "debit_notice"
+
+    id = Column(Integer, primary_key=True)
+    bank_id = Column(Integer, ForeignKey("bank.id"), nullable=True, index=True)
+    card_token = Column(String(64), nullable=False, index=True)
+    merchant_id = Column(String(64), nullable=False, index=True)
+    merchant_name = Column(String(120), nullable=False)
+    amount = Column(BigInteger, nullable=False)  # kobo
+    currency = Column(String(3), nullable=False, default="NGN")
+    due_at = Column(DateTime(timezone=True), nullable=False)
+    status = Column(String(16), nullable=False, default="sent")
+    sent_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    cancelled_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class LoginSession(Base):
     """Anonymous browser session. Issued on first screen visit, no sign up."""
 
