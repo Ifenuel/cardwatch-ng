@@ -147,7 +147,7 @@ def sitemap(db: Session = Depends(get_db)) -> str:
     """Every public page, so a search engine finds the whole site."""
     from .models import Case
 
-    paths = ["/", "/desk", "/guard", "/cards", "/sandbox", "/try"]
+    paths = ["/", "/desk", "/guard", "/cards", "/mycard", "/sandbox", "/try", "/audit", "/evidence", "/shadow", "/install"]
     paths += [f"/disputes/{case_id}" for case_id in db.scalars(select(Case.case_id)).all()]
     paths = sorted(set(paths))
     body = "".join(
