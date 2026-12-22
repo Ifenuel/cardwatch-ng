@@ -67,6 +67,27 @@ cookie that does not verify is replaced, not trusted.
 Control: case rows are loaded from CSV files in the repository, not from user input. The
 clock reads dates and reports them; it does not accept a date from the screen.
 
+### 11. Another person uses the card holder page
+
+Control: the page needs the card token and a code the officer made, shown once and stored
+hashed. A wrong token or code gets the same answer after a short delay. The holder cookie
+is a signed card token, so it cannot carry over to another card, and every holder action
+checks that the notice or card belongs to that token. A new code replaces the old one.
+
+### 12. Evidence pack edited, or a decision row changed after the pack
+
+Control: the pack carries an HMAC signature over its canonical text and a SHA-256 digest
+over every decision row. The check page verifies the signature with the install key and
+rebuilds the digest from the saved rows. A changed field fails the signature. A changed
+row, removed row or reordered row fails the digest. The hash chain on `/audit` catches a
+changed row as well.
+
+### 13. Shadow report read as if it blocked charges
+
+Control: the report states whether shadow mode is on now and counts only rows saved with
+decision `SHADOW`. The guard answers approve to the caller in shadow mode and saves the
+would-be decline with its reason codes, so the report never claims a charge was stopped.
+
 ## Out of scope
 
 - Card network rules and issuer certification.
