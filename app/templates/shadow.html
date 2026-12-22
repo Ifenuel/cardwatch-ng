@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block title %}Shadow pilot report | CardWatch NG{% endblock %}
+{% block content %}
+<section class="head">
+  <p class="eyebrow">Shadow mode pilot report</p>
+  <h1>What the guard would have declined.</h1>
+  <p class="lede">In shadow mode the guard records each charge it would decline and lets every charge through. The report shows the count, the amount and the reason codes. Use it to size the change before the guard blocks a live charge.</p>
+</section>
+
+{% if not report.shadow_on_now %}
+<p class="note">Shadow mode is off on this host now. The report shows the records saved while it was on.</p>
+{% else %}
+<p class="note">Shadow mode is on. Every charge passes and each would-be decline is recorded.</p>
+{% endif %}
+
+<section class="records">
+  <div class="rec static">
+    <div class="rec-head">
+      <span class="rec-title">Would-be declines</span>
+      <span class="rec-amount mono">{{ report.total_amount_kobo | naira_kobo }}</span>
+    </div>
+    <div class="rec-meta">
+      <span>{{ "{:,}".format(report.total) }} charges</span>
+      {% if report.first_at %}<span>from {{ report.first_at | dt }}</span>{% endif %}
+      {% if report.last_at %}<span>to {{ report.last_at | dt }}</span>{% endif %}
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <h2>By reason code</h2>
+    <span class="mono-note">one charge can carry more than one code</span>
+  </div>
+  {% if report.by_reason %}
+  <div class="subrecords">
+    {% for code, count in report.by_reason.items() %}
+    <div class="subrec">
+      <div class="rec-meta"><span class="mono">{{ code }}</span><span>{{ count }}</span></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="mono-note">No shadow record has been saved yet.</p>
+  {% endif %}
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <h2>By merchant</h2>
+    <span class="mono-note">largest amount first</span>
+  </div>
+  {% if report.by_merchant %}
+  <div class="subrecords">
+    {% for merchant in report.by_merchant %}
+    <div class="subrec">
+      <div class="rec-head">
+        <span class="rec-title mono">{{ merchant.merchant_id }}</span>
+        <span class="rec-amount mono">{{ merchant.amount | naira_kobo }}</span>
+      </div>
+      <div class="rec-meta"><span>{{ merchant.charges }} charges</span></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="mono-note">Nothing to list yet.</p>
+  {% endif %}
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <h2>By card</h2>
+    <span class="mono-note">token and last four only</span>
+  </div>
+  {% if report.by_card %}
+  <div class="subrecords">
+    {% for card in report.by_card %}
+    <div class="subrec">
+      <div class="rec-meta"><span class="mono">{{ card.token }} ••{{ card.last4 }}</span><span>{{ card.charges }} charges</span></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="mono-note">Nothing to list yet.</p>
+  {% endif %}
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <h2>Export</h2>
+    <span class="mono-note">for a pilot review meeting</span>
+  </div>
+  <p><a class="action" href="/shadow/export.csv">Download the pilot report (CSV)</a></p>
+</section>
+
+<section class="note space-top">
+  <h2>Recent shadow records</h2>
+  {% if report.recent %}
+  <div class="subrecords">
+    {% for row in report.recent %}
+    <div class="subrec">
+      <div class="rec-head">
+        <span class="rec-title mono">{{ row.merchant_id }}</span>
+        <span class="rec-amount mono">{{ row.amount | naira_kobo }}</span>
+      </div>
+      <div class="rec-meta">
+        <span>{{ row.created_at | dt }}</span>
+        <span class="mono">{{ row.pan_token }}</span>
+        <span class="mono">{{ (row.reason_codes or []) | join(" ") }}</span>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="mono-note">No shadow record yet.</p>
+  {% endif %}
+</section>
+{% endblock %}
