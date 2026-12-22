@@ -17,7 +17,11 @@
   "AUTH_NOT_ATTEMPTED": "The issuer says the card never passed a check with the customer's bank. A card not checked cannot be trusted.",
   "NO_CONSENT_RECORD": "No record of the words the cardholder agreed to for this merchant, so the agreement cannot be shown.",
   "NOTICE_TOO_LATE": "A repeat charge needs a notice sent to the cardholder at least 24 hours before it.",
-  "AMOUNT_OVER_LIMIT": "The amount is above the largest charge this service accepts. That limit is 1,000,000 naira."
+  "AMOUNT_OVER_LIMIT": "The amount is above the largest charge this service accepts. That limit is 1,000,000 naira.",
+  "SECOND_FACTOR_MISSING": "This is a web card payment and the message has no fresh check with the card holder's bank. A card number alone is not enough for a web charge.",
+  "NEW_MERCHANT_LIMIT": "This card has never paid this merchant before and the amount is above the 50,000 naira limit for a first online payment to a new merchant.",
+  "NOTICE_CANCELLED": "The card holder cancelled the notice for this debit. A cancelled notice cannot be charged.",
+  "NOTICE_AMOUNT_MISMATCH": "The notice told the card holder a different amount. The charge must match the amount on the notice."
 } %}
 {% set scenes = [
   {"title": "Card tap, 2,500", "note": "Live mandate, inside the cap", "token": "tok_sandbox_4242", "merchant": "MRCH-STREAM", "amount": "2500", "mit": "CIT", "entry": "contactless", "expect": "APPROVE"},
@@ -27,7 +31,10 @@
   {"title": "Expired mandate", "note": "End date has passed", "token": "tok_sandbox_7312", "merchant": "MRCH-STREAM", "amount": "2500", "mit": "MIT", "entry": "ecom", "expect": "MANDATE_EXPIRED"},
   {"title": "Cancelled mandate", "note": "Cardholder cancelled it", "token": "tok_sandbox_5501", "merchant": "MRCH-STREAM", "amount": "2500", "mit": "MIT", "entry": "ecom", "expect": "MANDATE_CANCELLED"},
   {"title": "Notice never sent", "note": "Issuer skipped the notice", "token": "tok_sandbox_6600", "merchant": "MRCH-STREAM", "amount": "2500", "mit": "MIT", "entry": "ecom", "expect": "NOTICE_NOT_SENT"},
-  {"title": "Blocked merchant", "note": "Merchant is on the block list", "token": "tok_sandbox_0470", "merchant": "MRCH-BLOCKED", "amount": "2500", "mit": "MIT", "entry": "ecom", "expect": "MERCHANT_BLOCKED"}
+  {"title": "Blocked merchant", "note": "Merchant is on the block list", "token": "tok_sandbox_0470", "merchant": "MRCH-BLOCKED", "amount": "2500", "mit": "MIT", "entry": "ecom", "expect": "MERCHANT_BLOCKED"},
+  {"title": "Web charge, no bank check", "note": "Card holder paid online, no 3-D Secure", "token": "tok_sandbox_1881", "merchant": "MRCH-STREAM", "amount": "2500", "mit": "CIT", "entry": "ecom", "three": "", "expect": "SECOND_FACTOR_MISSING"},
+  {"title": "Web charge with bank check", "note": "3-D Secure passed", "token": "tok_sandbox_4242", "merchant": "MRCH-STREAM", "amount": "2500", "mit": "CIT", "entry": "ecom", "three": "Y", "expect": "APPROVE"},
+  {"title": "New merchant, large web charge", "note": "First payment to a new merchant above 50,000", "token": "tok_sandbox_4242", "merchant": "MRCH-NEW-SHOP", "amount": "75000", "mit": "CIT", "entry": "ecom", "three": "Y", "expect": "NEW_MERCHANT_LIMIT"}
 ] %}
 <section class="head">
   <p class="eyebrow">Authorisation guard</p>
@@ -36,9 +43,9 @@
 </section>
 
 <section class="note rv">
-  <h2>Entry mode does not decide the answer</h2>
-  <p>Entry mode says how the card was read: contactless, chip, ecom, token, nfc. It is a fact about the message, not a reason to approve or decline.</p>
-  <p>Message type decides. A <b>cardholder initiated</b> charge is the person paying now, with a tap, a chip read or an online checkout. It needs a live card and nothing else. A <b>merchant initiated</b> charge is the merchant charging a saved card later. It needs a mandate the cardholder agreed to, with a cap, a period and a notice.</p>
+  <h2>Entry mode alone does not decide the answer</h2>
+  <p>Entry mode says how the card was read: contactless, chip, ecom, token, nfc. On a web payment it also sets a rule: the card holder must pass a fresh check with their bank (3-D Secure).</p>
+  <p>Message type matters first. A <b>cardholder initiated</b> charge is the person paying now, with a tap, a chip read or an online checkout. It needs a live card and, for a web payment, a passed bank check. A <b>merchant initiated</b> charge is the merchant charging a saved card later. It needs a mandate the cardholder agreed to, with a cap, a period and a notice.</p>
   <p>A contactless tap sent as merchant initiated is a contradiction. The guard reads the message it is given, so it asks for a mandate and declines without one.</p>
 </section>
 
@@ -71,6 +78,14 @@
         {% for mode in ["ecom", "chip", "contactless", "token", "nfc"] %}
         <option value="{{ mode }}" {{ "selected" if form.entry_mode == mode }}>{{ mode }}</option>
         {% endfor %}
+      </select>
+
+      <label for="three_ds">Bank check (3-D Secure), for web charges</label>
+      <select id="three_ds" name="three_ds">
+        <option value="" {{ "selected" if not form.get("three_ds") }}>not sent</option>
+        <option value="Y" {{ "selected" if form.get("three_ds") == "Y" }}>passed</option>
+        <option value="N" {{ "selected" if form.get("three_ds") == "N" }}>failed</option>
+        <option value="U" {{ "selected" if form.get("three_ds") == "U" }}>not attempted</option>
       </select>
 
       <button class="action" type="submit">Send charge</button>
@@ -170,6 +185,7 @@
       <input type="hidden" name="amount" value="{{ s.amount }}">
       <input type="hidden" name="mit_indicator" value="{{ s.mit }}">
       <input type="hidden" name="entry_mode" value="{{ s.entry }}">
+      <input type="hidden" name="three_ds" value="{{ s.get('three', '') }}">
       <span class="scene-title">{{ s.title }}</span>
       <span class="scene-note">{{ s.note }}</span>
       <span class="scene-expect mono-note">expect {{ s.expect }}</span>
